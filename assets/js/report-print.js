@@ -43,17 +43,17 @@ class ReportPrintManager {
     const USABLE_PAGE_HEIGHT = 296 - padTop - padBottom;
 
     // Header heights in mm (including patient demographic box & table thead) with 30-50% larger typography:
-    // Mode 1: Lab Header (~42mm) + Patient Box (~28mm) + Dept Banner (~9mm) + Table Head (~9mm) = ~88mm
-    // Mode 2: Lab Header hidden. Patient Box (~28mm) + Dept Banner (~9mm) + Table Head (~9mm) = ~46mm
-    const PAGE1_HEADER_HEIGHT = isLetterhead ? 46 : 88;
-    const PAGE2_HEADER_HEIGHT = 58; // Continuation Banner (~12mm) + Patient Box (~28mm) + Dept Banner (~9mm) + Table Head (~9mm)
+    // Mode 1: Lab Header (~42mm) + Patient Box (~28mm) + Table Head (~9mm) = ~79mm
+    // Mode 2: Lab Header hidden. Patient Box (~28mm) + Table Head (~9mm) = ~37mm
+    const PAGE1_HEADER_HEIGHT = isLetterhead ? 37 : 79;
+    const PAGE2_HEADER_HEIGHT = 49; // Continuation Banner (~12mm) + Patient Box (~28mm) + Table Head (~9mm)
     
-    const SIGNATURES_FOOTER_HEIGHT = 36; // End note + Signatures + Disclaimer
+    const END_FOOTER_HEIGHT = 10;       // End of report mark only
     const CONTINUED_NOTE_HEIGHT = 10;   // ">>> Report Continued on Page X >>>"
 
     // First check: Can all tests fit on a single page?
     const totalHeight = reports.reduce((sum, r) => sum + this.calculateTestHeightMM(r), 0);
-    const singlePageCapacity = USABLE_PAGE_HEIGHT - PAGE1_HEADER_HEIGHT - SIGNATURES_FOOTER_HEIGHT;
+    const singlePageCapacity = USABLE_PAGE_HEIGHT - PAGE1_HEADER_HEIGHT - END_FOOTER_HEIGHT;
 
     if (totalHeight <= singlePageCapacity) {
       return [reports]; // Fits on 1 Page!
@@ -70,9 +70,9 @@ class ReportPrintManager {
     while (remaining.length > 0) {
       const headerH = isFirstPage ? PAGE1_HEADER_HEIGHT : PAGE2_HEADER_HEIGHT;
       const totalRemainingHeight = remaining.reduce((sum, r) => sum + this.calculateTestHeightMM(r), 0);
-      const singleOrLastCapacity = USABLE_PAGE_HEIGHT - headerH - SIGNATURES_FOOTER_HEIGHT;
+      const singleOrLastCapacity = USABLE_PAGE_HEIGHT - headerH - END_FOOTER_HEIGHT;
 
-      // If all remaining tests fit along with doctor/technologist signatures, close document
+      // If all remaining tests fit along with the end-of-report mark, close document
       if (totalRemainingHeight <= singleOrLastCapacity) {
         pages.push(remaining);
         break;
@@ -116,14 +116,14 @@ class ReportPrintManager {
     let rowsHTML = '';
     
     if (!testsOnThisPage || testsOnThisPage.length === 0) {
-      return `<tr><td colspan="5" style="text-align:center; padding: 20px; color: #64748b;">No test findings recorded yet.</td></tr>`;
+      return `<tr><td colspan="4" style="text-align:center; padding: 20px; color: #64748b;">No test findings recorded yet.</td></tr>`;
     }
 
     testsOnThisPage.forEach(report => {
       // Category / Test Name Header Row
       rowsHTML += `
         <tr class="test-category-row">
-          <td colspan="5">
+          <td colspan="4">
             <strong>${report.testName}</strong>
             ${report.category ? `<span style="font-size: 13.5px; font-weight: normal; color: #64748b; margin-left: 8px;">(${report.category})</span>` : ''}
           </td>
@@ -134,14 +134,13 @@ class ReportPrintManager {
       const paramNames = Object.keys(params);
 
       if (paramNames.length === 0) {
-        rowsHTML += `<tr><td colspan="5" style="text-align:center; padding: 6px; font-size: 13.5px;">Awaiting results...</td></tr>`;
+        rowsHTML += `<tr><td colspan="4" style="text-align:center; padding: 6px; font-size: 13.5px;">Awaiting results...</td></tr>`;
       } else {
         paramNames.forEach(pName => {
           const p = params[pName] || {};
           const flagStr = String(p.flag || 'normal').toLowerCase();
           const isAbnormal = flagStr === 'high' || flagStr === 'low';
           const valueClass = isAbnormal ? (flagStr === 'high' ? 'abnormal-high' : 'abnormal-low') : '';
-          const displayFlag = flagStr === 'normal' ? 'NORMAL' : flagStr.toUpperCase();
           const rangeDisplay = String(p.range || '-').replace(/\n/g, '<br>');
 
           rowsHTML += `
@@ -150,7 +149,6 @@ class ReportPrintManager {
               <td class="param-value ${valueClass}">${(p.value !== undefined && p.value !== null && p.value !== '') ? p.value : '-'}</td>
               <td class="param-units">${p.unit || '-'}</td>
               <td class="param-range">${rangeDisplay}</td>
-              <td class="param-flag ${flagStr}">${displayFlag}</td>
             </tr>
           `;
         });
@@ -160,7 +158,7 @@ class ReportPrintManager {
       if (report.remarks && report.remarks.trim()) {
         rowsHTML += `
           <tr style="background: #fafafa;">
-            <td colspan="5" style="padding: 6px 12px; font-size: 13.5px; color: #475569;">
+            <td colspan="4" style="padding: 6px 12px; font-size: 13.5px; color: #475569;">
               <em><strong>Remark / Interpretation:</strong> ${report.remarks}</em>
             </td>
           </tr>
@@ -211,15 +209,9 @@ class ReportPrintManager {
     const patientDate = patient.date ? new Date(patient.date).toLocaleDateString('en-IN', {
       day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
     }) : new Date().toLocaleDateString('en-IN');
-    const printDate = new Date().toLocaleDateString('en-IN', {
-      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-    });
 
     const genderText = (patient.gender || 'N/A').toUpperCase();
     const ageText = `${patient.age || '-'} ${patient.ageUnit || 'Years'}`;
-
-    const techName = (reports[0] && reports[0].technologist) || lab.technologistName || 'Medical Lab Technologist';
-    const pathName = (reports[0] && reports[0].pathologist) || lab.pathologistName || 'Consultant Pathologist (MD)';
 
     // Paginate tests according to the active top/bottom padding
     const paginatedTests = this.paginateTests(reports, mode, padTop, padBottom);
@@ -305,38 +297,16 @@ class ReportPrintManager {
         </div>
       `;
 
-      // 3. DEPARTMENT BANNER & TABLE
+      // 3. RESULTS TABLE
       const tableRowsHTML = this.renderTestRowsHTML(testsForThisSheet);
 
-      // 4. FOOTER (Signatures on Last Page, Continuation note on earlier pages)
+      // 4. FOOTER (End mark on Last Page, Continuation note on earlier pages)
       let pageFooterHTML = '';
 
       if (isLastPage) {
         pageFooterHTML = `
           <div class="report-end-mark">
             *** End of Laboratory Examination Report ***
-          </div>
-
-          <div class="report-footer-signatures">
-            <div class="signature-block">
-              <div class="signature-line"></div>
-              <div class="signature-name">${techName}</div>
-              <div class="signature-role">Medical Lab Technologist</div>
-            </div>
-            <div class="signature-block" style="text-align: center; color: #94a3b8; font-size: 12.5px;">
-              <p>Verified Electronically</p>
-              <p>No Physical Signature Needed</p>
-            </div>
-            <div class="signature-block">
-              <div class="signature-line"></div>
-              <div class="signature-name">${pathName}</div>
-              <div class="signature-role">Consultant Pathologist (MD)</div>
-            </div>
-          </div>
-
-          <div class="report-bottom-disclaimer" style="${isLetterhead ? 'display:none;' : ''}">
-            <span>Note: Findings relate strictly to the sample analyzed. Please correlate clinically.</span>
-            <span>Page ${pageNum} of ${totalPages}</span>
           </div>
         `;
       } else {
@@ -358,18 +328,13 @@ class ReportPrintManager {
             ${pageHeaderHTML}
             ${patientMetaBarHTML}
 
-            <div class="report-title-banner">
-              DEPARTMENT OF CLINICAL PATHOLOGY & BIOCHEMISTRY
-            </div>
-
             <table class="results-table">
               <thead>
                 <tr>
-                  <th style="width: 38%;">Investigation (Test Parameter)</th>
-                  <th style="width: 18%;">Observed Value</th>
+                  <th style="width: 42%;">Investigation (Test Parameter)</th>
+                  <th style="width: 20%;">Observed Value</th>
                   <th style="width: 14%;">Unit</th>
-                  <th style="width: 20%;">Biological Ref Interval</th>
-                  <th style="width: 10%;">Flag</th>
+                  <th style="width: 24%;">Biological Ref Interval</th>
                 </tr>
               </thead>
               <tbody>
