@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Lab Examination Report - Print & PDF</title>
   <meta name="theme-color" content="#0284c7">
   <link rel="manifest" href="manifest.json">
@@ -204,14 +206,24 @@
 
   <!-- SCRIPTS -->
   <script src="assets/js/db.js?v=2.4"></script>
-  <script src="assets/js/tests-catalog.js?v=2.4"></script>
+  <script src="assets/js/tests-catalog.js?v=2.7"></script>
   <script src="assets/js/auth.js?v=2.4"></script>
   <script src="assets/js/doctors.js?v=2.4"></script>
   <script src="assets/js/patient-billing.js?v=2.4"></script>
-  <script src="assets/js/report-entry.js?v=2.5"></script>
-  <script src="assets/js/report-print.js?v=2.6"></script>
+  <script src="assets/js/report-entry.js?v=2.7"></script>
+  <script src="assets/js/report-print.js?v=2.8"></script>
 
   <script>
+    function escapeHTML(str) {
+      if (str === undefined || str === null) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     // Global fallback error traps so screen never freezes silently
     window.addEventListener('error', function(e) {
       console.error('Window error in print-report:', e);
@@ -220,7 +232,7 @@
         container.innerHTML = `
           <div style="padding:40px; text-align:center; color:#fee2e2;">
             <h3>Report Load Error:</h3>
-            <p style="color:#fca5a5; font-family:monospace; margin-top:8px;">${e.message || 'Script execution error'}</p>
+            <p style="color:#fca5a5; font-family:monospace; margin-top:8px;">${escapeHTML(e.message || 'Script execution error')}</p>
             <button class="btn btn-primary btn-sm" onclick="location.reload();" style="margin-top:12px;">Retry / Reload</button>
           </div>
         `;
@@ -234,7 +246,7 @@
         container.innerHTML = `
           <div style="padding:40px; text-align:center; color:#fee2e2;">
             <h3>Database / Load Error:</h3>
-            <p style="color:#fca5a5; font-family:monospace; margin-top:8px;">${(e.reason && e.reason.message) || e.reason || 'Storage rejection error'}</p>
+            <p style="color:#fca5a5; font-family:monospace; margin-top:8px;">${escapeHTML((e.reason && e.reason.message) || e.reason || 'Storage rejection error')}</p>
             <button class="btn btn-primary btn-sm" onclick="location.reload();" style="margin-top:12px;">Retry / Reload</button>
           </div>
         `;
@@ -247,11 +259,19 @@
     let renderTimer = null;
     let loadWatchdog = null;
 
-    // Default Paddings (mm) for each mode
-    const MODE_DEFAULTS = {
-      full: { top: 10, bottom: 10, side: 12 },
-      letterhead: { top: 45, bottom: 20, side: 12 }
-    };
+    function getCurrentInputMargins() {
+      return {
+        top: document.getElementById('input-pad-top')?.value,
+        bottom: document.getElementById('input-pad-bottom')?.value,
+        side: document.getElementById('input-pad-side')?.value
+      };
+    }
+
+    function applyMarginInputs(margins) {
+      document.getElementById('input-pad-top').value = margins.top;
+      document.getElementById('input-pad-bottom').value = margins.bottom;
+      document.getElementById('input-pad-side').value = margins.side;
+    }
 
     async function loadReport() {
       // 6-second watchdog timer to prevent indefinite loading freeze
@@ -293,7 +313,7 @@
           clearTimeout(loadWatchdog);
           document.getElementById('report-to-print').innerHTML = `
             <div style="padding:40px; text-align:center; color:#fee2e2;">
-              <h3>Patient Record nahi mila (${currentPatientId})</h3>
+              <h3>Patient Record nahi mila (${escapeHTML(currentPatientId)})</h3>
               <p>Ho sakta hai ye patient delete ho gaya ho ya URL ID galat ho.</p>
               <button class="btn btn-primary btn-sm" onclick="window.close(); history.back();" style="margin-top:12px;">Wapas Jayein</button>
             </div>
@@ -308,7 +328,7 @@
         document.getElementById('report-to-print').innerHTML = `
           <div style="padding:40px; text-align:center; color:#fee2e2;">
             <h3>Report load karne me samasya:</h3>
-            <p style="color:#fca5a5; font-family:monospace; margin-top:8px;">${err.message}</p>
+            <p style="color:#fca5a5; font-family:monospace; margin-top:8px;">${escapeHTML(err.message)}</p>
             <button class="btn btn-primary btn-sm" onclick="location.reload();" style="margin-top:12px;">Retry / Reload</button>
           </div>
         `;
@@ -332,25 +352,28 @@
         btnFull.style.borderColor = '#64748b';
       }
 
-      // Populate default padding inputs for selected mode
-      const defaults = MODE_DEFAULTS[mode] || MODE_DEFAULTS.full;
-      document.getElementById('input-pad-top').value = defaults.top;
-      document.getElementById('input-pad-bottom').value = defaults.bottom;
-      document.getElementById('input-pad-side').value = defaults.side;
+      // Populate saved padding inputs for selected mode (or defaults if never changed)
+      const margins = window.reportPrintManager
+        ? window.reportPrintManager.getSavedMargins(mode)
+        : (mode === 'letterhead' ? { top: 45, bottom: 20, side: 12 } : { top: 10, bottom: 10, side: 12 });
+      applyMarginInputs(margins);
 
       renderReportHTML();
     }
 
     function resetDefaultPaddings() {
-      const defaults = MODE_DEFAULTS[currentMode] || MODE_DEFAULTS.full;
-      document.getElementById('input-pad-top').value = defaults.top;
-      document.getElementById('input-pad-bottom').value = defaults.bottom;
-      document.getElementById('input-pad-side').value = defaults.side;
+      const defaults = window.reportPrintManager
+        ? window.reportPrintManager.resetSavedMargins(currentMode)
+        : (currentMode === 'letterhead' ? { top: 45, bottom: 20, side: 12 } : { top: 10, bottom: 10, side: 12 });
+      applyMarginInputs(defaults);
       renderReportHTML();
       showToast(`Paddings reset to standard (${defaults.top}mm / ${defaults.bottom}mm / ${defaults.side}mm)`, 'info');
     }
 
     function triggerPaddingChange() {
+      if (window.reportPrintManager) {
+        window.reportPrintManager.saveMargins(currentMode, getCurrentInputMargins());
+      }
       clearTimeout(renderTimer);
       renderTimer = setTimeout(() => {
         renderReportHTML();
@@ -359,13 +382,15 @@
 
     async function renderReportHTML() {
       try {
-        const padTop = parseFloat(document.getElementById('input-pad-top')?.value) || 10;
-        const padBottom = parseFloat(document.getElementById('input-pad-bottom')?.value) || 10;
-        const padSide = parseFloat(document.getElementById('input-pad-side')?.value) || 12;
-
         if (!window.reportPrintManager) {
           throw new Error('reportPrintManager load nahi hua.');
         }
+
+        const saved = window.reportPrintManager.getSavedMargins(currentMode);
+        const inputs = getCurrentInputMargins();
+        const padTop = window.reportPrintManager.parseMarginValue(inputs.top, saved.top);
+        const padBottom = window.reportPrintManager.parseMarginValue(inputs.bottom, saved.bottom);
+        const padSide = window.reportPrintManager.parseMarginValue(inputs.side, saved.side);
 
         const html = await window.reportPrintManager.generateReportHTML(
           currentPatientId,
@@ -427,7 +452,9 @@
       if (!container) return;
       const toast = document.createElement('div');
       toast.className = `toast ${type}`;
-      toast.innerHTML = `<span>${message}</span>`;
+      const span = document.createElement('span');
+      span.textContent = String(message ?? '');
+      toast.appendChild(span);
       container.appendChild(toast);
       setTimeout(() => {
         toast.style.opacity = '0';

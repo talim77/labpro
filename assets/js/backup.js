@@ -279,10 +279,15 @@ class BackupManager {
     const users = await window.labDB.getAll('users', u => u.labId === primaryLab.id);
     let adminUser = users.find(u => u.role === 'admin') || users[0];
 
-    // If custom PIN is provided, or if admin has no PIN, set the PIN
-    const pinToSet = customAdminPin ? String(customAdminPin).trim() : '1234';
+    // Require explicit Admin PIN (never fall back to a hardcoded default like 1234)
+    const pinToSet = customAdminPin ? String(customAdminPin).trim() : '';
+    if (!pinToSet || pinToSet.length < 4) {
+      throw new Error('Backup restore ke liye kam se kam 4-digit/character Admin PIN enter karein.');
+    }
     if (adminUser) {
-      const pinHash = await window.authManager.hashPin(pinToSet);
+      const pinSalt = window.authManager.generateSalt();
+      const pinHash = await window.authManager.hashPin(pinToSet, pinSalt);
+      adminUser.pinSalt = pinSalt;
       adminUser.pinHash = pinHash;
       delete adminUser.pin;
       adminUser.isActivated = true;
@@ -299,6 +304,7 @@ class BackupManager {
       const safeUser = { ...adminUser };
       delete safeUser.pin;
       delete safeUser.pinHash;
+      delete safeUser.pinSalt;
       localStorage.setItem('active_user_' + primaryLab.id, JSON.stringify(safeUser));
     }
 

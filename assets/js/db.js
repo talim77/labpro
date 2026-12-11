@@ -180,6 +180,7 @@ class LabDB {
           const sanitized = { ...user };
           delete sanitized.pin;
           delete sanitized.pinHash;
+          delete sanitized.pinSalt;
           delete sanitized.password;
           return sanitized;
         });
@@ -191,24 +192,59 @@ class LabDB {
     return backupData;
   }
 
+  _stripDangerousKeys(val) {
+    if (Array.isArray(val)) return val.map(v => this._stripDangerousKeys(v));
+    if (val && typeof val === 'object') {
+      const clean = {};
+      for (const [k, v] of Object.entries(val)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+        clean[k] = this._stripDangerousKeys(v);
+      }
+      return clean;
+    }
+    return val;
+  }
+
   // Full Database Restore (from 1-click offline backup)
   async importDatabase(backupData) {
     await this.init();
-    if (!backupData || !backupData.stores) {
+    const safeBackup = this._stripDangerousKeys(backupData);
+    if (!safeBackup || typeof safeBackup !== 'object' || !safeBackup.stores || typeof safeBackup.stores !== 'object') {
       throw new Error('Invalid backup file format');
     }
 
-    const stores = Object.keys(backupData.stores);
+    const stores = Object.keys(safeBackup.stores);
     for (const storeName of stores) {
       if (!this.db.objectStoreNames.contains(storeName)) continue;
 
-      const items = backupData.stores[storeName] || [];
+      const rawItems = safeBackup.stores[storeName];
+      if (!Array.isArray(rawItems)) continue;
+
+      const items = rawItems.map(item => {
+        if (!item || typeof item !== 'object') return item;
+        if (storeName === 'users') {
+          const cleanUser = { ...item };
+          delete cleanUser.pin;
+          delete cleanUser.password;
+          return cleanUser;
+        }
+        if (storeName === 'lab_profiles' && typeof item.logoBase64 === 'string') {
+          const safeLogo = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=\s]+$/i.test(item.logoBase64.trim())
+            ? item.logoBase64.trim()
+            : '';
+          return { ...item, logoBase64: safeLogo };
+        }
+        return item;
+      });
+
       await new Promise((resolve, reject) => {
         const transaction = this.db.transaction([storeName], 'readwrite');
         const store = transaction.objectStore(storeName);
         store.clear();
 
-        items.forEach((item) => store.put(item));
+        items.forEach((item) => {
+          if (item && typeof item === 'object') store.put(item);
+        });
 
         transaction.oncomplete = () => resolve();
         transaction.onerror = () => reject(transaction.error);

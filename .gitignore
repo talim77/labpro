@@ -1,0 +1,14 @@
+# Local backups & logs (never expose patient/lab data in public repo)
+LAB Backup/
+*.bak.json
+idb_err.txt
+
+# Environment & secrets
+.env
+.env.*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

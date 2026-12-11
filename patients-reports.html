@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Patients & Reports - Local Lab Management System</title>
   <meta name="theme-color" content="#0284c7">
   <link rel="manifest" href="manifest.json">
@@ -349,14 +351,14 @@
 
   <!-- SCRIPTS -->
   <script src="assets/js/db.js?v=2.3"></script>
-  <script src="assets/js/tests-catalog.js?v=2.3"></script>
+  <script src="assets/js/tests-catalog.js?v=2.7"></script>
   <script src="assets/js/auth.js?v=2.3"></script>
   <script src="assets/js/doctors.js?v=2.3"></script>
   <script src="assets/js/patient-billing.js?v=2.3"></script>
-  <script src="assets/js/report-entry.js?v=2.5"></script>
-  <script src="assets/js/report-print.js?v=2.6"></script>
+  <script src="assets/js/report-entry.js?v=2.7"></script>
+  <script src="assets/js/report-print.js?v=2.8"></script>
   <script src="assets/js/backup.js?v=2.5"></script>
-  <script src="assets/js/app.js?v=2.5"></script>
+  <script src="assets/js/app.js?v=2.9"></script>
 
   <script>
     document.addEventListener('DOMContentLoaded', () => {

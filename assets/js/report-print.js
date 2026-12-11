@@ -10,12 +10,110 @@
 class ReportPrintManager {
   constructor() {}
 
+  getDefaultMargins(mode = 'full') {
+    const defaults = {
+      full: { top: 10, bottom: 10, side: 12 },
+      letterhead: { top: 45, bottom: 20, side: 12 }
+    };
+    return { ...(defaults[mode] || defaults.full) };
+  }
+
+  parseMarginValue(rawValue, fallback) {
+    if (rawValue === null || rawValue === undefined || rawValue === '') return fallback;
+    const parsed = typeof rawValue === 'number' ? rawValue : parseFloat(String(rawValue).trim());
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+  }
+
+  getMarginStorageKey() {
+    let labId = (typeof window !== 'undefined' && window.authManager && window.authManager.currentLab && window.authManager.currentLab.id) || '';
+    if (!labId && typeof localStorage !== 'undefined') {
+      try {
+        labId = localStorage.getItem('active_lab_id') || '';
+      } catch (e) {}
+    }
+    return `labpro_print_margins_${labId || 'default'}`;
+  }
+
+  _readAllSavedMargins() {
+    if (typeof localStorage === 'undefined') return {};
+    try {
+      const raw = localStorage.getItem(this.getMarginStorageKey());
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  _writeAllSavedMargins(allMargins) {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(this.getMarginStorageKey(), JSON.stringify(allMargins));
+    } catch (e) {}
+  }
+
+  getSavedMargins(mode = 'full') {
+    const modeKey = mode === 'letterhead' ? 'letterhead' : 'full';
+    const defaults = this.getDefaultMargins(modeKey);
+    const all = this._readAllSavedMargins();
+    const saved = all[modeKey];
+    if (!saved || typeof saved !== 'object') return defaults;
+    return {
+      top: this.parseMarginValue(saved.top, defaults.top),
+      bottom: this.parseMarginValue(saved.bottom, defaults.bottom),
+      side: this.parseMarginValue(saved.side, defaults.side)
+    };
+  }
+
+  saveMargins(mode = 'full', margins = {}) {
+    const modeKey = mode === 'letterhead' ? 'letterhead' : 'full';
+    const current = this.getSavedMargins(modeKey);
+    const next = {
+      top: this.parseMarginValue(margins.top, current.top),
+      bottom: this.parseMarginValue(margins.bottom, current.bottom),
+      side: this.parseMarginValue(margins.side, current.side)
+    };
+    const all = this._readAllSavedMargins();
+    all[modeKey] = next;
+    this._writeAllSavedMargins(all);
+    return next;
+  }
+
+  resetSavedMargins(mode = 'full') {
+    const modeKey = mode === 'letterhead' ? 'letterhead' : 'full';
+    const defaults = this.getDefaultMargins(modeKey);
+    const all = this._readAllSavedMargins();
+    delete all[modeKey];
+    this._writeAllSavedMargins(all);
+    return defaults;
+  }
+
+  isSafeDataImage(url) {
+    return typeof url === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=\s]+$/i.test(url.trim());
+  }
+
+  escapeHTML(str) {
+    if (str === undefined || str === null) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   /**
    * Realistic height calculation in millimeters (mm) for a test block in Chrome
    */
   calculateTestHeightMM(report) {
     const params = report.parametersData || {};
-    const paramCount = Object.keys(params).length || 1;
+    const paramValues = Object.values(params);
+    const paramCount = paramValues.length || 1;
+    const extraRangeLines = paramValues.reduce((sum, p) => {
+      const lines = String((p && p.range) || '').split('\n').length;
+      return sum + Math.max(0, lines - 1);
+    }, 0);
     
     // Calibrated against Chromium rendering engine with 30-50% larger fonts:
     // Category title header = 9.5mm (was 7.5mm)
@@ -24,10 +122,11 @@ class ReportPrintManager {
     // Spacing between tests = 3.0mm (was 2.5mm)
     const categoryHeaderMM = 9.5;
     const rowMM = 8.2;
+    const extraLineMM = 3.5;
     const remarksMM = (report.remarks && report.remarks.trim()) ? 11.0 : 0;
     const spacingMM = 3.0;
 
-    return categoryHeaderMM + (paramCount * rowMM) + remarksMM + spacingMM;
+    return categoryHeaderMM + (paramCount * rowMM) + (extraRangeLines * extraLineMM) + remarksMM + spacingMM;
   }
 
   /**
@@ -124,8 +223,8 @@ class ReportPrintManager {
       rowsHTML += `
         <tr class="test-category-row">
           <td colspan="4">
-            <strong>${report.testName}</strong>
-            ${report.category ? `<span style="font-size: 13.5px; font-weight: normal; color: #64748b; margin-left: 8px;">(${report.category})</span>` : ''}
+            <strong>${this.escapeHTML(report.testName)}</strong>
+            ${report.category ? `<span style="font-size: 13.5px; font-weight: normal; color: #64748b; margin-left: 8px;">(${this.escapeHTML(report.category)})</span>` : ''}
           </td>
         </tr>
       `;
@@ -141,13 +240,16 @@ class ReportPrintManager {
           const flagStr = String(p.flag || 'normal').toLowerCase();
           const isAbnormal = flagStr === 'high' || flagStr === 'low';
           const valueClass = isAbnormal ? (flagStr === 'high' ? 'abnormal-high' : 'abnormal-low') : '';
-          const rangeDisplay = String(p.range || '-').replace(/\n/g, '<br>');
+          const rangeDisplay = this.escapeHTML(p.range || '-').replace(/\n/g, '<br>');
+          const hasValue = p.value !== undefined && p.value !== null && String(p.value) !== '';
+          const valueDisplay = hasValue ? this.escapeHTML(p.value) : '-';
+          const unitDisplay = (p.unit !== undefined && p.unit !== null && String(p.unit) !== '') ? this.escapeHTML(p.unit) : '-';
 
           rowsHTML += `
             <tr>
-              <td class="param-name" style="padding-left: 12px;">${pName}</td>
-              <td class="param-value ${valueClass}">${(p.value !== undefined && p.value !== null && p.value !== '') ? p.value : '-'}</td>
-              <td class="param-units">${p.unit || '-'}</td>
+              <td class="param-name" style="padding-left: 12px;">${this.escapeHTML(pName)}</td>
+              <td class="param-value ${valueClass}">${valueDisplay}</td>
+              <td class="param-units">${unitDisplay}</td>
               <td class="param-range">${rangeDisplay}</td>
             </tr>
           `;
@@ -159,7 +261,7 @@ class ReportPrintManager {
         rowsHTML += `
           <tr style="background: #fafafa;">
             <td colspan="4" style="padding: 6px 12px; font-size: 13.5px; color: #475569;">
-              <em><strong>Remark / Interpretation:</strong> ${report.remarks}</em>
+              <em><strong>Remark / Interpretation:</strong> ${this.escapeHTML(report.remarks)}</em>
             </td>
           </tr>
         `;
@@ -179,15 +281,10 @@ class ReportPrintManager {
    */
   async generateReportHTML(patientId, mode = 'full', padTop = null, padBottom = null, padSide = null) {
     const isLetterhead = mode === 'letterhead';
-    if (padTop === null || padTop === undefined || isNaN(padTop)) {
-      padTop = isLetterhead ? 45 : 10;
-    }
-    if (padBottom === null || padBottom === undefined || isNaN(padBottom)) {
-      padBottom = isLetterhead ? 20 : 10;
-    }
-    if (padSide === null || padSide === undefined || isNaN(padSide)) {
-      padSide = 12;
-    }
+    const savedMargins = this.getSavedMargins(mode);
+    padTop = this.parseMarginValue(padTop, savedMargins.top);
+    padBottom = this.parseMarginValue(padBottom, savedMargins.bottom);
+    padSide = this.parseMarginValue(padSide, savedMargins.side);
 
     const patient = await window.labDB.get('patients', patientId);
     if (!patient) throw new Error('Patient record nahi mila.');
@@ -233,20 +330,20 @@ class ReportPrintManager {
         pageHeaderHTML = `
           <div class="report-header" style="${isLetterhead ? 'display:none;' : ''}">
             <div class="report-header-left">
-              ${lab.logoBase64 ? `<img src="${lab.logoBase64}" class="report-lab-logo" alt="Lab Logo">` : `
+              ${this.isSafeDataImage(lab.logoBase64) ? `<img src="${this.escapeHTML(lab.logoBase64.trim())}" class="report-lab-logo" alt="Lab Logo">` : `
                 <div style="width: 60px; height: 60px; background: #0284c7; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 28px; border-radius: 4px;">
                   +
                 </div>
               `}
               <div class="report-lab-info">
-                <h1>${lab.name}</h1>
-                <p class="tagline">${lab.tagline || 'Clinical Pathology & Diagnostic Centre'}</p>
-                <p class="contact-line"><strong>Address:</strong> ${lab.address || 'Medical Centre'}</p>
-                <p class="contact-line"><strong>Phone:</strong> ${lab.phone || '-'} | <strong>Email:</strong> ${lab.email || '-'}</p>
+                <h1>${this.escapeHTML(lab.name)}</h1>
+                <p class="tagline">${this.escapeHTML(lab.tagline || 'Clinical Pathology & Diagnostic Centre')}</p>
+                <p class="contact-line"><strong>Address:</strong> ${this.escapeHTML(lab.address || 'Medical Centre')}</p>
+                <p class="contact-line"><strong>Phone:</strong> ${this.escapeHTML(lab.phone || '-')} | <strong>Email:</strong> ${this.escapeHTML(lab.email || '-')}</p>
               </div>
             </div>
             <div class="report-header-right">
-              <span class="reg-badge">REG NO: ${lab.regNo || 'N/A'}</span>
+              <span class="reg-badge">REG NO: ${this.escapeHTML(lab.regNo || 'N/A')}</span>
               <p style="margin-top: 3px;">ISO 9001:2015 Certified</p>
               <p style="font-size: 13px; color: #64748b;">Computerized Lab Examination</p>
             </div>
@@ -257,7 +354,7 @@ class ReportPrintManager {
         pageHeaderHTML = `
           <div class="report-continuation-header" style="border-bottom: 2px solid #0284c7; padding-bottom: 4px; margin-bottom: 8px; display:flex; justify-content:space-between; align-items:center;">
             <div>
-              <strong style="color: #0369a1; font-size: 18px; text-transform:uppercase;">${lab.name}</strong>
+              <strong style="color: #0369a1; font-size: 18px; text-transform:uppercase;">${this.escapeHTML(lab.name)}</strong>
               <span style="font-size: 13.5px; color: #64748b; margin-left: 8px;">(CONTINUATION REPORT)</span>
             </div>
             <div style="font-size: 13.5px; font-weight: 700; color: #0284c7;">
@@ -272,27 +369,27 @@ class ReportPrintManager {
         <div class="patient-meta-grid">
           <div class="meta-row">
             <span class="meta-label">Patient Name:</span>
-            <span class="meta-val">${patient.name}</span>
+            <span class="meta-val">${this.escapeHTML(patient.name)}</span>
           </div>
           <div class="meta-row">
             <span class="meta-label">UHID / Lab ID:</span>
-            <span class="meta-val">${patient.uhid}</span>
+            <span class="meta-val">${this.escapeHTML(patient.uhid)}</span>
           </div>
           <div class="meta-row">
             <span class="meta-label">Age / Gender:</span>
-            <span class="meta-val">${ageText} / ${genderText}</span>
+            <span class="meta-val">${this.escapeHTML(ageText)} / ${this.escapeHTML(genderText)}</span>
           </div>
           <div class="meta-row">
             <span class="meta-label">Bill / Sample No:</span>
-            <span class="meta-val">${patient.billNo}</span>
+            <span class="meta-val">${this.escapeHTML(patient.billNo)}</span>
           </div>
           <div class="meta-row">
             <span class="meta-label">Ref By Doctor:</span>
-            <span class="meta-val" style="color: #0369a1;">${patient.doctorName}</span>
+            <span class="meta-val" style="color: #0369a1;">${this.escapeHTML(patient.doctorName)}</span>
           </div>
           <div class="meta-row">
             <span class="meta-label">Sample Date:</span>
-            <span class="meta-val">${patientDate}</span>
+            <span class="meta-val">${this.escapeHTML(patientDate)}</span>
           </div>
         </div>
       `;
@@ -368,7 +465,7 @@ class ReportPrintManager {
 
     const testsHTML = (patient.testNames || []).map((t, idx) => `
       <tr>
-        <td style="padding: 7px 10px; border-bottom: 1px solid #e2e8f0; font-size: 13.5px;">${idx + 1}. ${t}</td>
+        <td style="padding: 7px 10px; border-bottom: 1px solid #e2e8f0; font-size: 13.5px;">${idx + 1}. ${this.escapeHTML(t)}</td>
         <td style="padding: 7px 10px; border-bottom: 1px solid #e2e8f0; text-align: right; font-size: 13.5px;">-</td>
       </tr>
     `).join('');
@@ -376,18 +473,18 @@ class ReportPrintManager {
     return `
       <div style="background: #fff; width: 155mm; margin: 0 auto; padding: 14mm; border: 1px solid #cbd5e1; font-family: sans-serif; font-size: 14.5px; color: #0f172a; box-sizing: border-box;">
         <div style="text-align: center; border-bottom: 2px dashed #94a3b8; padding-bottom: 10px; margin-bottom: 12px;">
-          <h2 style="margin: 0; font-size: 24px; color: #0369a1; text-transform: uppercase; font-weight: 800;">${lab.name}</h2>
-          <p style="margin: 3px 0; font-size: 13.5px; color: #64748b;">${lab.address || ''} | Tel: ${lab.phone || ''}</p>
+          <h2 style="margin: 0; font-size: 24px; color: #0369a1; text-transform: uppercase; font-weight: 800;">${this.escapeHTML(lab.name)}</h2>
+          <p style="margin: 3px 0; font-size: 13.5px; color: #64748b;">${this.escapeHTML(lab.address || '')} | Tel: ${this.escapeHTML(lab.phone || '')}</p>
           <h3 style="margin: 8px 0 0; font-size: 16px; text-transform: uppercase; letter-spacing: 0.5px;">Payment Receipt / Invoice</h3>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin-bottom: 14px; font-size: 13.5px;">
-          <div><strong>Bill No:</strong> ${patient.billNo}</div>
-          <div><strong>Date:</strong> ${dateStr}</div>
-          <div><strong>Patient:</strong> ${patient.name} (${patient.age} ${patient.ageUnit}/${patient.gender[0].toUpperCase()})</div>
-          <div><strong>UHID:</strong> ${patient.uhid}</div>
-          <div><strong>Ref By:</strong> ${patient.doctorName}</div>
-          <div><strong>Phone:</strong> ${patient.phone || '-'}</div>
+          <div><strong>Bill No:</strong> ${this.escapeHTML(patient.billNo)}</div>
+          <div><strong>Date:</strong> ${this.escapeHTML(dateStr)}</div>
+          <div><strong>Patient:</strong> ${this.escapeHTML(patient.name)} (${this.escapeHTML(patient.age)} ${this.escapeHTML(patient.ageUnit)}/${this.escapeHTML((patient.gender || 'N')[0].toUpperCase())})</div>
+          <div><strong>UHID:</strong> ${this.escapeHTML(patient.uhid)}</div>
+          <div><strong>Ref By:</strong> ${this.escapeHTML(patient.doctorName)}</div>
+          <div><strong>Phone:</strong> ${this.escapeHTML(patient.phone || '-')}</div>
         </div>
 
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 13.5px;">
@@ -409,7 +506,7 @@ class ReportPrintManager {
           </div>
           ${patient.discountAmount > 0 ? `
             <div style="display: flex; justify-content: space-between; margin-bottom: 4px; color: #16a34a; font-weight: 600;">
-              <span>Discount (${patient.discountApprovedBy || 'Approved'}):</span>
+              <span>Discount (${this.escapeHTML(patient.discountApprovedBy || 'Approved')}):</span>
               <span>- ₹${patient.discountAmount.toFixed(2)}</span>
             </div>
           ` : ''}
@@ -418,7 +515,7 @@ class ReportPrintManager {
             <span>₹${patient.finalAmount.toFixed(2)}</span>
           </div>
           <div style="display: flex; justify-content: space-between; margin-bottom: 4px; color: #0284c7; font-weight: 700; font-size: 15px;">
-            <span>Amount Paid (${patient.paymentMode || 'Cash'}):</span>
+            <span>Amount Paid (${this.escapeHTML(patient.paymentMode || 'Cash')}):</span>
             <span>₹${(patient.paidAmount !== undefined ? patient.paidAmount : patient.finalAmount).toFixed(2)}</span>
           </div>
           ${(patient.paymentHistory && patient.paymentHistory.length > 0) ? `
@@ -426,7 +523,7 @@ class ReportPrintManager {
               <strong style="color: #334155;">Payment Transactions:</strong>
               ${patient.paymentHistory.map(ph => `
                 <div style="display: flex; justify-content: space-between; color: #64748b; margin-top: 3px;">
-                  <span>${new Date(ph.date).toLocaleDateString('en-IN', { day:'2-digit', month:'short' })} (${ph.mode}${ph.notes ? ' - ' + ph.notes : ''}):</span>
+                  <span>${this.escapeHTML(new Date(ph.date).toLocaleDateString('en-IN', { day:'2-digit', month:'short' }))} (${this.escapeHTML(ph.mode)}${ph.notes ? ' - ' + this.escapeHTML(ph.notes) : ''}):</span>
                   <span style="font-weight: 600; color: #0f172a;">₹${parseFloat(ph.amount).toFixed(2)}</span>
                 </div>
               `).join('')}
@@ -445,7 +542,7 @@ class ReportPrintManager {
         </div>
 
         <div style="margin-top: 24px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 12.5px; color: #64748b;">
-          <div>Operator: ${patient.createdBy}</div>
+          <div>Operator: ${this.escapeHTML(patient.createdBy)}</div>
           <div style="text-align: right; border-top: 1.5px solid #475569; padding-top: 5px; width: 140px; font-weight: 600;">
             Authorized Signature
           </div>

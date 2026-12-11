@@ -92,6 +92,11 @@ class AuthManager {
 
   // Create a new Lab Profile and its Admin
   async createLabAccount(labData, adminData) {
+    const cleanPin = String(adminData.pin || '').trim();
+    if (cleanPin.length < 4) {
+      throw new Error('Admin Security PIN kam se kam 4 digits/characters ka hona chahiye.');
+    }
+
     const labId = 'lab_' + Math.random().toString(36).substr(2, 9);
     const newLab = {
       id: labId,
@@ -104,22 +109,24 @@ class AuthManager {
       technologistName: (labData.technologistName || 'Lab Technician (DMLT)').trim(),
       pathologistName: (labData.pathologistName || 'Consultant Pathologist (MD)').trim(),
       letterheadTopMargin: parseInt(labData.letterheadTopMargin) || 50,
-      logoBase64: labData.logoBase64 || '',
+      logoBase64: this.sanitizeLogoBase64(labData.logoBase64 || ''),
       createdAt: new Date().toISOString()
     };
 
     await window.labDB.add('lab_profiles', newLab);
 
-    // Create Admin User
+    // Create Admin User with salted PBKDF2 hash (never store plaintext PIN)
     const adminId = 'usr_' + Math.random().toString(36).substr(2, 9);
+    const pinSalt = this.generateSalt();
+    const pinHash = await this.hashPin(cleanPin, pinSalt);
     const adminUser = {
       id: adminId,
       labId: labId,
       name: (adminData.name || 'Lab Admin').trim(),
       username: adminData.username.toLowerCase().trim(),
       phone: (adminData.phone || labData.phone || '').trim(),
-      pin: adminData.pin.trim(),
-      pinHash: await this.hashPin(adminData.pin.trim()),
+      pinSalt: pinSalt,
+      pinHash: pinHash,
       role: 'admin',
       isActivated: true,
       permissions: {
@@ -166,8 +173,33 @@ class AuthManager {
     return true;
   }
 
-  // Cryptographic SHA-256 hash helper with pure JS fallback (100% offline & local origin safe)
-  async hashPin(pin) {
+  sanitizeLogoBase64(val) {
+    if (!val || typeof val !== 'string') return '';
+    const trimmed = val.trim();
+    return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=\s]+$/i.test(trimmed) ? trimmed : '';
+  }
+
+  generateSalt(byteLen = 16) {
+    const arr = new Uint8Array(byteLen);
+    if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+      window.crypto.getRandomValues(arr);
+    } else {
+      for (let i = 0; i < byteLen; i++) arr[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  timingSafeEqual(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+      diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  // Legacy unsalted-salt SHA-256 helper kept strictly for migrating pre-existing records on login
+  async legacyHashPin(pin) {
     if (!pin) return '';
     const pinStr = String(pin).trim();
     try {
@@ -177,10 +209,7 @@ class AuthManager {
         const hashArray = Array.from(new Uint8Array(hashBuffer));
         return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
       }
-    } catch (e) {
-      // In case crypto.subtle is unavailable in some restricted environments
-    }
-    // High-dispersion pure-JS 32-bit hash fallback
+    } catch (e) {}
     let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
     const str = pinStr + '_lab_secret_salt_2026';
     for (let i = 0; i < str.length; i++) {
@@ -193,9 +222,129 @@ class AuthManager {
     return 'h_' + (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
   }
 
-  // Login (Supports Username or Mobile Phone number + 4-digit PIN)
+  // Per-user salted PBKDF2-SHA-256 hash helper (with pure JS fallback)
+  async hashPin(pin, saltHex = '') {
+    if (!pin) return '';
+    const pinStr = String(pin).trim();
+    if (!saltHex) {
+      return await this.legacyHashPin(pinStr);
+    }
+    try {
+      if (window.crypto && window.crypto.subtle) {
+        const enc = new TextEncoder();
+        const keyMaterial = await window.crypto.subtle.importKey(
+          'raw',
+          enc.encode(pinStr),
+          'PBKDF2',
+          false,
+          ['deriveBits']
+        );
+        const saltBytes = new Uint8Array(Math.floor(saltHex.length / 2));
+        for (let i = 0; i < saltBytes.length; i++) {
+          saltBytes[i] = parseInt(saltHex.slice(i * 2, i * 2 + 2), 16) || 0;
+        }
+        const derived = await window.crypto.subtle.deriveBits(
+          { name: 'PBKDF2', salt: saltBytes, iterations: 100000, hash: 'SHA-256' },
+          keyMaterial,
+          256
+        );
+        return 'pbkdf2_' + Array.from(new Uint8Array(derived)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (e) {}
+    let acc = saltHex + ':' + pinStr;
+    for (let round = 0; round < 500; round++) {
+      let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+      const str = acc + ':' + round;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+      acc = (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+    }
+    return 'h2_' + acc;
+  }
+
+  _getLockoutKey(scope = 'login') {
+    return `labpro_lockout_${this.currentLab?.id || 'default'}_${scope}`;
+  }
+
+  _checkLockout(scope = 'login') {
+    try {
+      const raw = sessionStorage.getItem(this._getLockoutKey(scope));
+      if (!raw) return 0;
+      const data = JSON.parse(raw);
+      if (data.lockedUntil && Date.now() < data.lockedUntil) {
+        return Math.ceil((data.lockedUntil - Date.now()) / 1000);
+      }
+      if (data.lockedUntil && Date.now() >= data.lockedUntil) {
+        sessionStorage.removeItem(this._getLockoutKey(scope));
+      }
+      return 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  _recordFailedAttempt(scope = 'login') {
+    try {
+      const key = this._getLockoutKey(scope);
+      const raw = sessionStorage.getItem(key);
+      const data = raw ? JSON.parse(raw) : { attempts: 0 };
+      const attempts = (data.attempts || 0) + 1;
+      if (attempts >= 5) {
+        sessionStorage.setItem(key, JSON.stringify({ attempts, lockedUntil: Date.now() + 60000 }));
+        return { locked: true, waitSec: 60 };
+      }
+      sessionStorage.setItem(key, JSON.stringify({ attempts }));
+      return { locked: false, attemptsLeft: 5 - attempts };
+    } catch {
+      return { locked: false, attemptsLeft: 5 };
+    }
+  }
+
+  _clearFailedAttempts(scope = 'login') {
+    try {
+      sessionStorage.removeItem(this._getLockoutKey(scope));
+    } catch {}
+  }
+
+  async _verifyUserPin(user, cleanPin) {
+    if (!user || !cleanPin) return false;
+    if (user.pinSalt && user.pinHash) {
+      const candidate = await this.hashPin(cleanPin, user.pinSalt);
+      return this.timingSafeEqual(candidate, user.pinHash);
+    }
+    let legacyMatch = false;
+    if (user.pinHash) {
+      const legacyCandidate = await this.legacyHashPin(cleanPin);
+      legacyMatch = this.timingSafeEqual(legacyCandidate, user.pinHash);
+    } else if (user.pin) {
+      legacyMatch = this.timingSafeEqual(String(user.pin).trim(), cleanPin);
+    }
+    if (legacyMatch) {
+      // Automatically migrate legacy or plaintext PIN to salted PBKDF2 hash
+      const newSalt = this.generateSalt();
+      user.pinSalt = newSalt;
+      user.pinHash = await this.hashPin(cleanPin, newSalt);
+      delete user.pin;
+      try {
+        await window.labDB.put('users', user);
+      } catch {}
+    }
+    return legacyMatch;
+  }
+
+  // Login (Supports Username or Mobile Phone number + Security PIN)
   async login(identifier, pin) {
     if (!this.currentLab) return { success: false, message: 'Koi Lab select nahi hai.' };
+
+    const waitSec = this._checkLockout('login');
+    if (waitSec > 0) {
+      return { success: false, message: `Bahut zyada galat PIN tries. Kripya ${waitSec} second baad dobara try karein.` };
+    }
 
     const cleanId = String(identifier || '').toLowerCase().trim();
     const cleanDigits = String(identifier || '').replace(/\D/g, '');
@@ -229,26 +378,24 @@ class AuthManager {
       };
     }
 
-    const hashedEntered = await this.hashPin(cleanPin);
-    let isMatch = false;
-
-    if (user.pinHash) {
-      isMatch = (user.pinHash === hashedEntered);
-    } else if (user.pin) {
-      // Backwards compatibility for existing accounts
-      isMatch = (user.pin === cleanPin);
-    }
+    const isMatch = await this._verifyUserPin(user, cleanPin);
 
     if (!isMatch) {
-      return { success: false, message: 'Galat Security PIN! Kripya apna sahi 4-digit PIN enter karein.' };
+      const lock = this._recordFailedAttempt('login');
+      if (lock.locked) {
+        return { success: false, message: `5 galat tries! Security lockout active (${lock.waitSec}s wait karein).` };
+      }
+      return { success: false, message: `Galat Security PIN! (${lock.attemptsLeft} attempts baaki)` };
     }
 
+    this._clearFailedAttempts('login');
     this.currentUser = user;
     
-    // Store sanitized user session in localStorage (never expose PIN or pinHash!)
+    // Store sanitized user session in localStorage (never expose PIN, pinHash, or pinSalt!)
     const safeUser = { ...user };
     delete safeUser.pin;
     delete safeUser.pinHash;
+    delete safeUser.pinSalt;
     localStorage.setItem('active_user_' + this.currentLab.id, JSON.stringify(safeUser));
 
     return { success: true, user: safeUser };
@@ -263,12 +410,23 @@ class AuthManager {
 
   // Verify Admin PIN for discount override
   async verifyAdminPin(pinToVerify) {
-    if (!this.currentLab) return false;
-    const cleanPin = String(pinToVerify).trim();
-    const hashed = await this.hashPin(cleanPin);
+    if (!this.currentLab) return null;
+    if (this._checkLockout('admin_override') > 0) return null;
+    const cleanPin = String(pinToVerify || '').trim();
+    if (!cleanPin) return null;
     const admins = await window.labDB.getAll('users', u => u.labId === this.currentLab.id && u.role === 'admin' && u.active);
-    const match = admins.find(a => (a.pinHash && a.pinHash === hashed) || (a.pin && a.pin === cleanPin));
-    return match || null;
+    for (const admin of admins) {
+      if (await this._verifyUserPin(admin, cleanPin)) {
+        this._clearFailedAttempts('admin_override');
+        const safeAdmin = { ...admin };
+        delete safeAdmin.pin;
+        delete safeAdmin.pinHash;
+        delete safeAdmin.pinSalt;
+        return safeAdmin;
+      }
+    }
+    this._recordFailedAttempt('admin_override');
+    return null;
   }
 
   // Step 1: Admin initiates staff onboarding (Name + Mobile + Permissions only)
@@ -349,11 +507,13 @@ class AuthManager {
       throw new Error('Security PIN theek 4-digit ka numeric number hona chahiye (jaise: 1122).');
     }
 
-    const hashed = await this.hashPin(cleanPin);
+    const pinSalt = this.generateSalt();
+    const hashed = await this.hashPin(cleanPin, pinSalt);
 
     user.name = name.trim();
     user.phone = phone.trim();
     user.username = cleanUsername;
+    user.pinSalt = pinSalt;
     user.pinHash = hashed;
     delete user.pin; // Plaintext PIN is never stored!
     user.isActivated = true;
@@ -366,6 +526,7 @@ class AuthManager {
     const safeUser = { ...user };
     delete safeUser.pin;
     delete safeUser.pinHash;
+    delete safeUser.pinSalt;
     localStorage.setItem('active_user_' + this.currentLab.id, JSON.stringify(safeUser));
 
     return safeUser;
@@ -406,7 +567,14 @@ class AuthManager {
 
   async getStaffList() {
     if (!this.currentLab) return [];
-    return await window.labDB.getAll('users', u => u.labId === this.currentLab.id);
+    const list = await window.labDB.getAll('users', u => u.labId === this.currentLab.id);
+    return list.map(u => {
+      const safe = { ...u };
+      delete safe.pin;
+      delete safe.pinHash;
+      delete safe.pinSalt;
+      return safe;
+    });
   }
 
   async deleteStaff(userId) {

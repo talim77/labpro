@@ -9,6 +9,16 @@ class AppController {
     this.adminApprovalTemp = null;
   }
 
+  escapeHTML(str) {
+    if (str === undefined || str === null) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   async init(pageName = 'dashboard') {
     this.currentPage = pageName;
 
@@ -23,6 +33,7 @@ class AppController {
 
     // Ensure all common modals exist in DOM
     this.ensureCommonModals();
+    this.setupEnterNavigation();
 
     // Update UI headers & sidebar auth button
     this.updateLabHeaderUI();
@@ -439,8 +450,8 @@ class AppController {
               <!-- Admin PIN for Login -->
               <div class="form-group" style="margin-top:14px;">
                 <label class="form-label required">Set 4-Digit Security PIN for Admin Login</label>
-                <input type="password" id="setup-restore-admin-pin" class="form-control" maxlength="6" placeholder="e.g. 1234" value="1234" style="font-size:18px; font-weight:800; letter-spacing:4px; text-align:center;">
-                <span style="font-size:11px; color:#64748b;">Security ke liye backup file me PIN save nahi hota. Is PC par login karne ke liye apna 4-digit PIN yahan set karein (Default: 1234).</span>
+                <input type="password" id="setup-restore-admin-pin" class="form-control" maxlength="12" placeholder="Enter new Admin PIN" style="font-size:18px; font-weight:800; letter-spacing:4px; text-align:center;">
+                <span style="font-size:11px; color:#64748b;">Security ke liye backup file me PIN save nahi hota. Is PC par login karne ke liye apna naya private Security PIN (min 4 chars) yahan set karein.</span>
               </div>
 
               <div style="background:#fef3c7; border:1px solid #fde68a; border-radius:6px; padding:10px; margin-top:10px; font-size:11.5px; color:#92400e;">
@@ -582,24 +593,24 @@ class AppController {
 
       return `
         <tr>
-          <td><strong>${p.billNo}</strong><br><span style="font-size:11px; color:#64748b;">${p.uhid}</span></td>
-          <td><strong>${p.name}</strong><br><span style="font-size:11px; color:#64748b;">${p.age} ${p.ageUnit} / ${p.gender}</span></td>
-          <td>${p.doctorName}</td>
-          <td><span style="font-size:12px; color:#334155;">${(p.testNames || []).join(', ')}</span></td>
+          <td><strong>${this.escapeHTML(p.billNo)}</strong><br><span style="font-size:11px; color:#64748b;">${this.escapeHTML(p.uhid)}</span></td>
+          <td><strong>${this.escapeHTML(p.name)}</strong><br><span style="font-size:11px; color:#64748b;">${this.escapeHTML(p.age)} ${this.escapeHTML(p.ageUnit)} / ${this.escapeHTML(p.gender)}</span></td>
+          <td>${this.escapeHTML(p.doctorName)}</td>
+          <td><span style="font-size:12px; color:#334155;">${this.escapeHTML((p.testNames || []).join(', '))}</span></td>
           <td>
             <strong>₹${finalAmt.toFixed(0)}</strong>
             ${dueBadge}
           </td>
           <td>${statusBadge}</td>
           <td>
-            <div style="display:flex; gap:6px;">
-              <button class="btn btn-outline btn-sm" onclick="window.app.openResultEntryModal('${p.id}')">
-                ✏️ Result
-              </button>
-              <a class="btn btn-primary btn-sm" href="print-report.html?id=${p.id}&mode=full" target="_blank" title="Print Blood Test Report (Full / Letterhead)">
-                🖨️ Report
-              </a>
-            </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn btn-outline btn-sm" onclick="window.app.openResultEntryModal('${this.escapeHTML(p.id)}')">
+                  ✏️ Result
+                </button>
+                <a class="btn btn-primary btn-sm" href="print-report.html?id=${encodeURIComponent(p.id)}&mode=full" target="_blank" rel="noopener noreferrer" title="Print Blood Test Report (Full / Letterhead)">
+                  🖨️ Report
+                </a>
+              </div>
           </td>
         </tr>
       `;
@@ -621,13 +632,13 @@ class AppController {
       testListContainer.innerHTML = tests.map(t => `
         <label class="test-checkbox-card" style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:6px; cursor:pointer; background:#fff;">
           <div style="display:flex; align-items:center; gap:10px;">
-            <input type="checkbox" class="billing-test-chk" value="${t.id}" data-name="${t.name}" data-price="${t.price}" onchange="window.app.onTestSelectionChanged()">
+            <input type="checkbox" class="billing-test-chk" value="${this.escapeHTML(t.id)}" data-name="${this.escapeHTML(t.name)}" data-price="${this.escapeHTML(t.price)}" onchange="window.app.onTestSelectionChanged()">
             <div>
-              <strong style="font-size:13px; color:#0f172a;">${t.name}</strong>
-              <span style="display:block; font-size:11px; color:#64748b;">${t.category}</span>
+              <strong style="font-size:13px; color:#0f172a;">${this.escapeHTML(t.name)}</strong>
+              <span style="display:block; font-size:11px; color:#64748b;">${this.escapeHTML(t.category)}</span>
             </div>
           </div>
-          <div style="font-weight:700; color:#0284c7; font-size:13px;">₹${t.price}</div>
+          <div style="font-weight:700; color:#0284c7; font-size:13px;">₹${this.escapeHTML(t.price)}</div>
         </label>
       `).join('');
     }
@@ -666,7 +677,7 @@ class AppController {
 
     docSelect.innerHTML = `
       <option value="self" data-rate="0">Self / Direct Walk-in (0% Comm)</option>
-      ${doctors.map(d => `<option value="${d.id}" data-rate="${d.commissionRate}" data-name="${d.name}" ${selectDoctorId === d.id ? 'selected' : ''}>${d.name} (${d.degree || 'Dr.'}) - ${d.commissionRate}% Comm</option>`).join('')}
+      ${doctors.map(d => `<option value="${this.escapeHTML(d.id)}" data-rate="${this.escapeHTML(d.commissionRate)}" data-name="${this.escapeHTML(d.name)}" ${selectDoctorId === d.id ? 'selected' : ''}>${this.escapeHTML(d.name)} (${this.escapeHTML(d.degree || 'Dr.')}) - ${this.escapeHTML(d.commissionRate)}% Comm</option>`).join('')}
     `;
   }
 
@@ -724,7 +735,7 @@ class AppController {
     }
     container.innerHTML = checked.map(c => `
       <span class="badge badge-info" style="font-size:11.5px; padding:4px 8px; display:inline-flex; align-items:center; gap:4px; border-radius:4px; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd;">
-        ✓ ${c.dataset.name} <strong style="color:#0284c7;">(₹${c.dataset.price})</strong>
+        ✓ ${this.escapeHTML(c.dataset.name)} <strong style="color:#0284c7;">(₹${this.escapeHTML(c.dataset.price)})</strong>
       </span>
     `).join('');
   }
@@ -794,7 +805,7 @@ class AppController {
       } else if (user && window.authManager.hasPermission('canGiveDiscount')) {
         statusText.innerHTML = `<strong style="color:#16a34a;">Staff Discount Allowed:</strong> Admin dwara is staff account ko direct discount dene ki permission prapt hai.`;
       } else if (this.adminApprovalTemp) {
-        statusText.innerHTML = `<strong style="color:#16a34a;">Approved by Admin:</strong> ${this.adminApprovalTemp.name} ne yeh discount approve kar diya hai.`;
+        statusText.innerHTML = `<strong style="color:#16a34a;">Approved by Admin:</strong> ${this.escapeHTML(this.adminApprovalTemp.name)} ne yeh discount approve kar diya hai.`;
       } else {
         statusText.innerHTML = `
           <strong style="color:#b45309;">Staff Restriction:</strong> Is staff account ko discount dene ki permission nahi hai. Discount dene ke liye Admin PIN zaroori hai.
@@ -1024,8 +1035,8 @@ class AppController {
       }
 
       const discountLine = discAmt > 0 ? `
-        <div style="font-size:10.5px; color:#16a34a; margin-top:2px;" title="Approved by: ${p.discountApprovedBy || 'Admin'}">
-          🏷️ Disc: -₹${discAmt.toFixed(2)} (${p.discountApprovedBy || 'Admin'})
+        <div style="font-size:10.5px; color:#16a34a; margin-top:2px;" title="Approved by: ${this.escapeHTML(p.discountApprovedBy || 'Admin')}">
+          🏷️ Disc: -₹${discAmt.toFixed(2)} (${this.escapeHTML(p.discountApprovedBy || 'Admin')})
         </div>
       ` : '';
 
@@ -1052,19 +1063,19 @@ class AppController {
       return `
         <tr ${rowBg}>
           <td>
-            <strong>${p.billNo}</strong>
-            <br><span style="font-size:11px; color:#64748b;">${p.uhid}</span>
+            <strong>${this.escapeHTML(p.billNo)}</strong>
+            <br><span style="font-size:11px; color:#64748b;">${this.escapeHTML(p.uhid)}</span>
             ${p.isHidden ? `<br><span style="font-size:10px; color:#ef4444; font-weight:700;">[VOIDED/HIDDEN]</span>` : ''}
           </td>
-          <td><strong>${p.name}</strong><br><span style="font-size:11px; color:#64748b;">${p.age} ${p.ageUnit} / ${p.gender} | ${p.phone || '-'}</span></td>
-          <td>${p.doctorName}</td>
-          <td><span style="font-size:12px; color:#334155;">${(p.testNames || []).join(', ')}</span></td>
+          <td><strong>${this.escapeHTML(p.name)}</strong><br><span style="font-size:11px; color:#64748b;">${this.escapeHTML(p.age)} ${this.escapeHTML(p.ageUnit)} / ${this.escapeHTML(p.gender)} | ${this.escapeHTML(p.phone || '-')}</span></td>
+          <td>${this.escapeHTML(p.doctorName)}</td>
+          <td><span style="font-size:12px; color:#334155;">${this.escapeHTML((p.testNames || []).join(', '))}</span></td>
           <td>
             <div style="font-size:13px;">
               <strong>Billed: ₹${finalAmt.toFixed(2)}</strong>
             </div>
             <div style="font-size:11.5px; color:#0284c7;">
-              Paid: ₹${paidAmt.toFixed(2)} <span style="font-size:10px; color:#64748b;">(${payMode})</span>
+              Paid: ₹${paidAmt.toFixed(2)} <span style="font-size:10px; color:#64748b;">(${this.escapeHTML(payMode)})</span>
             </div>
             ${dueBadge}
             ${discountLine}
@@ -1077,7 +1088,7 @@ class AppController {
               <button class="btn btn-outline btn-sm" title="Enter Blood Test Findings" onclick="window.app.openResultEntryModal('${p.id}')">
                 ✏️ Result
               </button>
-              <a class="btn btn-primary btn-sm" title="Print Blood Test Report (Full / Letterhead)" href="print-report.html?id=${p.id}&mode=full" target="_blank">
+              <a class="btn btn-primary btn-sm" title="Print Blood Test Report (Full / Letterhead)" href="print-report.html?id=${encodeURIComponent(p.id)}&mode=full" target="_blank" rel="noopener noreferrer">
                 🖨️ Report
               </a>
               <button class="btn btn-secondary btn-sm" title="Print Bill Receipt" onclick="window.app.openBillModal('${p.id}')">
@@ -1203,51 +1214,79 @@ class AppController {
     const container = document.getElementById('entry-modal-tests-container');
     if (container) {
       container.innerHTML = '';
-      reports.forEach((rep, rIndex) => {
-        const params = rep.parametersData || {};
-        const paramKeys = Object.keys(params);
+      for (let rIndex = 0; rIndex < reports.length; rIndex++) {
+        const rep = reports[rIndex];
+        let params = rep.parametersData || {};
+        let paramKeys = Object.keys(params);
 
-        const paramsInputsHTML = paramKeys.map(k => {
-          const item = params[k];
-          return `
-            <div style="display:grid; grid-template-columns: 2fr 1.5fr 1fr 2.5fr; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid #f1f5f9;">
-              <div><strong style="font-size:13px; color:#1e293b;">${k}</strong></div>
-              <div>
-                <input type="text" class="form-control result-param-input" 
-                       data-report-id="${rep.id}" 
-                       data-param-name="${k}" 
-                       value="${item.value || ''}" 
-                       placeholder="Enter value...">
-              </div>
-              <div style="font-size:12px; color:#64748b;">${item.unit || '-'}</div>
-              <div style="font-size:11px; color:#475569; white-space:pre-line;">${item.range || '-'}</div>
-            </div>
-          `;
-        }).join('');
+        // Fallback to catalog definition if report parametersData is unexpectedly empty
+        if (paramKeys.length === 0 && rep.testId) {
+          const testDef = await window.labDB.get('test_catalog', rep.testId);
+          if (testDef && Array.isArray(testDef.parameters) && testDef.parameters.length > 0) {
+            params = {};
+            testDef.parameters.forEach(p => {
+              params[p.name] = { value: '', unit: p.unit || '', range: p.rangeStr || '', flag: 'normal' };
+            });
+            rep.parametersData = params;
+            paramKeys = Object.keys(params);
+          }
+        }
 
-        container.innerHTML += `
-          <div class="card" style="margin-bottom:18px; border:1px solid #cbd5e1;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:8px; margin-bottom:12px;">
-              <h4 style="color:#0284c7; font-size:15px; margin:0;">${rIndex + 1}. ${rep.testName}</h4>
-              <span class="badge ${rep.status === 'completed' ? 'badge-success' : 'badge-warning'}">${rep.status}</span>
-            </div>
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.style = 'margin-bottom:18px; border:1px solid #cbd5e1;';
+        card.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:8px; margin-bottom:12px;">
+            <h4 style="color:#0284c7; font-size:15px; margin:0;">${rIndex + 1}. ${this.escapeHTML(rep.testName)}</h4>
+            <span class="badge ${rep.status === 'completed' ? 'badge-success' : 'badge-warning'}">${this.escapeHTML(rep.status)}</span>
+          </div>
 
-            <div style="display:grid; grid-template-columns: 2fr 1.5fr 1fr 2.5fr; gap:10px; font-weight:700; font-size:11px; color:#64748b; text-transform:uppercase; padding-bottom:6px; border-bottom:1.5px solid #cbd5e1;">
-              <div>Parameter</div>
-              <div>Observed Value</div>
-              <div>Unit</div>
-              <div>Reference Range</div>
-            </div>
+          <div style="display:grid; grid-template-columns: 2fr 1.5fr 1fr 2.5fr; gap:10px; font-weight:700; font-size:11px; color:#64748b; text-transform:uppercase; padding-bottom:6px; border-bottom:1.5px solid #cbd5e1;">
+            <div>Parameter</div>
+            <div>Observed Value</div>
+            <div>Unit</div>
+            <div>Reference Range</div>
+          </div>
 
-            ${paramsInputsHTML}
+          <div class="entry-params-rows-host"></div>
 
-            <div class="form-group" style="margin-top:14px;">
-              <label class="form-label">Clinical Remarks / Impression (Optional):</label>
-              <input type="text" class="form-control result-remarks-input" data-report-id="${rep.id}" value="${rep.remarks || ''}" placeholder="e.g. Microcytic Hypochromic blood picture...">
-            </div>
+          <div class="form-group" style="margin-top:14px;">
+            <label class="form-label">Clinical Remarks / Impression (Optional):</label>
+            <input type="text" class="form-control result-remarks-input" placeholder="e.g. Microcytic Hypochromic blood picture...">
           </div>
         `;
-      });
+
+        const rowsHost = card.querySelector('.entry-params-rows-host');
+        paramKeys.forEach(k => {
+          const item = params[k] || {};
+          const rawValue = (item.value !== undefined && item.value !== null) ? String(item.value) : '';
+
+          const row = document.createElement('div');
+          row.style = 'display:grid; grid-template-columns: 2fr 1.5fr 1fr 2.5fr; gap:10px; align-items:center; padding:6px 0; border-bottom:1px solid #f1f5f9;';
+          row.innerHTML = `
+            <div><strong style="font-size:13px; color:#1e293b;">${this.escapeHTML(k)}</strong></div>
+            <div>
+              <input type="text" class="form-control result-param-input" placeholder="Enter value...">
+            </div>
+            <div style="font-size:12px; color:#64748b;">${this.escapeHTML(item.unit || '-')}</div>
+            <div style="font-size:11px; color:#475569; white-space:pre-line;">${this.escapeHTML(item.range || '-')}</div>
+          `;
+
+          // Assign data-* and value via DOM API so quotes ("), <, >, &, :, etc. can never break HTML attributes
+          const inp = row.querySelector('.result-param-input');
+          inp.dataset.reportId = rep.id;
+          inp.dataset.paramName = k;
+          inp.value = rawValue;
+
+          rowsHost.appendChild(row);
+        });
+
+        const remInp = card.querySelector('.result-remarks-input');
+        remInp.dataset.reportId = rep.id;
+        remInp.value = rep.remarks || '';
+
+        container.appendChild(card);
+      }
     }
 
     const techEl = document.getElementById('entry-tech-name');
@@ -1259,21 +1298,34 @@ class AppController {
     if (saveBtn) saveBtn.onclick = () => this.saveAllEnteredResults(patientId, reports);
 
     this.showModal('modal-result-entry');
+
+    // Auto-focus first empty parameter input (or first parameter if all filled)
+    setTimeout(() => {
+      const paramInputs = Array.from(document.querySelectorAll('#modal-result-entry .result-param-input'));
+      const firstTarget = paramInputs.find(el => el.value.trim() === '') || paramInputs[0];
+      this.focusField(firstTarget);
+    }, 40);
   }
 
   async saveAllEnteredResults(patientId, reports) {
+    if (this.isSavingResults) return;
+    this.isSavingResults = true;
+    const saveBtn = document.getElementById('btn-save-results');
+    if (saveBtn) saveBtn.disabled = true;
     try {
       const tech = document.getElementById('entry-tech-name')?.value || '';
       const path = document.getElementById('entry-path-name')?.value || '';
+      const allParamInputs = Array.from(document.querySelectorAll('.result-param-input'));
+      const allRemarkInputs = Array.from(document.querySelectorAll('.result-remarks-input'));
 
       for (const rep of reports) {
-        const inputs = document.querySelectorAll(`.result-param-input[data-report-id="${rep.id}"]`);
+        const inputs = allParamInputs.filter(inp => inp.dataset.reportId === rep.id);
         const paramVals = {};
         inputs.forEach(inp => {
           paramVals[inp.dataset.paramName] = inp.value.trim();
         });
 
-        const remInp = document.querySelector(`.result-remarks-input[data-report-id="${rep.id}"]`);
+        const remInp = allRemarkInputs.find(inp => inp.dataset.reportId === rep.id);
         const remarks = remInp ? remInp.value.trim() : '';
 
         await window.reportEntryManager.saveReportResults(rep.id, paramVals, remarks, tech, path);
@@ -1289,6 +1341,9 @@ class AppController {
       }
     } catch (err) {
       this.showToast(err.message, 'error');
+    } finally {
+      this.isSavingResults = false;
+      if (saveBtn) saveBtn.disabled = false;
     }
   }
 
@@ -1296,7 +1351,7 @@ class AppController {
   // 5. DUAL-MODE PRINT PREVIEW (Clean Standalone Window without Scrollbars)
   // --------------------------------------------------------------------------
   openPrintPreviewModal(patientId) {
-    window.open(`print-report.html?id=${patientId}&mode=full`, '_blank');
+    window.open(`print-report.html?id=${encodeURIComponent(patientId)}&mode=full`, '_blank', 'noopener,noreferrer');
   }
 
   async setPrintMode(mode) {
@@ -1318,15 +1373,10 @@ class AppController {
     const padSideInput = document.getElementById('input-modal-pad-side');
 
     if (padTopInput && padBottomInput && padSideInput) {
-      if (mode === 'letterhead') {
-        padTopInput.value = 45;
-        padBottomInput.value = 20;
-        padSideInput.value = 12;
-      } else {
-        padTopInput.value = 10;
-        padBottomInput.value = 10;
-        padSideInput.value = 12;
-      }
+      const margins = window.reportPrintManager.getSavedMargins(mode);
+      padTopInput.value = margins.top;
+      padBottomInput.value = margins.bottom;
+      padSideInput.value = margins.side;
     }
 
     await this.refreshPrintPreview();
@@ -1334,9 +1384,24 @@ class AppController {
 
   async refreshPrintPreview() {
     if (!this.currentPrintPatientId) return;
-    const padTop = parseFloat(document.getElementById('input-modal-pad-top')?.value) || (this.currentPrintMode === 'letterhead' ? 45 : 10);
-    const padBottom = parseFloat(document.getElementById('input-modal-pad-bottom')?.value) || (this.currentPrintMode === 'letterhead' ? 20 : 10);
-    const padSide = parseFloat(document.getElementById('input-modal-pad-side')?.value) || 12;
+    const mgr = window.reportPrintManager;
+    const mode = this.currentPrintMode || 'full';
+    const saved = mgr.getSavedMargins(mode);
+    const padTopEl = document.getElementById('input-modal-pad-top');
+    const padBottomEl = document.getElementById('input-modal-pad-bottom');
+    const padSideEl = document.getElementById('input-modal-pad-side');
+
+    if (padTopEl && padBottomEl && padSideEl) {
+      mgr.saveMargins(mode, {
+        top: padTopEl.value,
+        bottom: padBottomEl.value,
+        side: padSideEl.value
+      });
+    }
+
+    const padTop = mgr.parseMarginValue(padTopEl?.value, saved.top);
+    const padBottom = mgr.parseMarginValue(padBottomEl?.value, saved.bottom);
+    const padSide = mgr.parseMarginValue(padSideEl?.value, saved.side);
 
     const html = await window.reportPrintManager.generateReportHTML(
       this.currentPrintPatientId,
@@ -1400,10 +1465,10 @@ class AppController {
       return `
         <tr>
           <td>
-            <strong>${r.doctor.name}</strong>
-            <br><span style="font-size:11px; color:#64748b;">${r.doctor.degree || '-'} | ${r.doctor.hospital || '-'}</span>
+            <strong>${this.escapeHTML(r.doctor.name)}</strong>
+            <br><span style="font-size:11px; color:#64748b;">${this.escapeHTML(r.doctor.degree || '-')} | ${this.escapeHTML(r.doctor.hospital || '-')}</span>
           </td>
-          <td>${r.doctor.phone || '-'}</td>
+          <td>${this.escapeHTML(r.doctor.phone || '-')}</td>
           <td>
             <span class="badge ${r.commissionRate > 0 ? 'badge-info' : 'badge-neutral'}">
               ${r.commissionRate}%
@@ -1461,10 +1526,10 @@ class AppController {
         const dateStr = new Date(p.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
         return `
           <tr>
-            <td>${dateStr}</td>
-            <td><strong>${p.name}</strong><br><span style="font-size:11px; color:#64748b;">${p.billNo} (${p.uhid})</span></td>
-            <td><span style="font-size:12px;">${(p.testNames || []).join(', ')}</span></td>
-            <td><strong>₹${p.finalAmount}</strong></td>
+            <td>${this.escapeHTML(dateStr)}</td>
+            <td><strong>${this.escapeHTML(p.name)}</strong><br><span style="font-size:11px; color:#64748b;">${this.escapeHTML(p.billNo)} (${this.escapeHTML(p.uhid)})</span></td>
+            <td><span style="font-size:12px;">${this.escapeHTML((p.testNames || []).join(', '))}</span></td>
+            <td><strong>₹${this.escapeHTML(p.finalAmount)}</strong></td>
             <td><strong style="color:#0284c7;">₹${comm.toFixed(2)}</strong></td>
           </tr>
         `;
@@ -1597,14 +1662,14 @@ class AppController {
 
       return `
         <tr>
-          <td><strong>${t.code || '-'}</strong></td>
+          <td><strong>${this.escapeHTML(t.code || '-')}</strong></td>
           <td>
-            <strong>${t.name}</strong>
+            <strong>${this.escapeHTML(t.name)}</strong>
             <br><span style="font-size:11px; color:#64748b;">${(t.parameters || []).length} Parameters</span>
           </td>
-          <td><span class="badge badge-neutral">${t.category}</span></td>
+          <td><span class="badge badge-neutral">${this.escapeHTML(t.category)}</span></td>
           <td>${(t.parameters || []).length} Findings</td>
-          <td><strong style="color:#0284c7; font-size:14px;">₹${t.price}</strong></td>
+          <td><strong style="color:#0284c7; font-size:14px;">₹${this.escapeHTML(t.price)}</strong></td>
           <td>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               ${rateBtn}
@@ -1674,7 +1739,18 @@ class AppController {
       document.getElementById('input-test-id').value = test.id;
       document.getElementById('input-test-code').value = test.code || '';
       document.getElementById('input-test-name').value = test.name || '';
-      document.getElementById('input-test-category').value = test.category || 'Biochemistry';
+
+      const catSelect = document.getElementById('input-test-category');
+      const targetCat = test.category || 'Biochemistry';
+      if (catSelect) {
+        if (!Array.from(catSelect.options).some(opt => opt.value === targetCat)) {
+          const opt = document.createElement('option');
+          opt.value = targetCat;
+          opt.textContent = targetCat;
+          catSelect.appendChild(opt);
+        }
+        catSelect.value = targetCat;
+      }
       
       if (priceInput) {
         priceInput.value = test.price || 0;
@@ -1714,6 +1790,11 @@ class AppController {
     }
 
     this.showModal('modal-add-test');
+
+    setTimeout(() => {
+      const firstEl = document.getElementById(testId ? 'input-test-name' : 'input-test-code');
+      this.focusField(firstEl);
+    }, 40);
   }
 
   // Add parameter input row in modal
@@ -1721,16 +1802,33 @@ class AppController {
     const container = document.getElementById('test-parameters-list-container');
     if (!container) return;
 
+    const rangeStr = param ? (param.rangeStr || '') : '';
+    const isMultiline = rangeStr.includes('\n');
+
     const row = document.createElement('div');
     row.className = 'param-input-row';
     row.style = 'display:grid; grid-template-columns: 2.5fr 1fr 2.5fr 40px; gap:8px; align-items:center; margin-bottom:8px;';
 
+    // Preserve numeric reference bounds when editing existing catalog tests
+    if (param) {
+      const numericMeta = {};
+      ['min', 'max', 'maleMin', 'maleMax', 'femaleMin', 'femaleMax'].forEach(key => {
+        if (param[key] !== undefined) numericMeta[key] = param[key];
+      });
+      row._numericMeta = numericMeta;
+    }
+
     row.innerHTML = `
-      <input type="text" class="form-control param-field-name" placeholder="Parameter Name (e.g. Hemoglobin)" value="${param ? (param.name || '') : ''}">
-      <input type="text" class="form-control param-field-unit" placeholder="Unit (e.g. g/dL)" value="${param ? (param.unit || '') : ''}">
-      <input type="text" class="form-control param-field-range" placeholder="Ref Range (e.g. 13.0 - 17.0)" value="${param ? (param.rangeStr || '') : ''}">
+      <input type="text" class="form-control param-field-name" placeholder="Parameter Name (e.g. Hemoglobin)">
+      <input type="text" class="form-control param-field-unit" placeholder="Unit (e.g. g/dL)">
+      <textarea class="form-control param-field-range" rows="${isMultiline ? 2 : 1}" placeholder="Ref Range (e.g. 13.0 - 17.0)" style="min-height:${isMultiline ? '54px' : '38px'}; padding:8px 12px; line-height:1.35;"></textarea>
       <button type="button" class="btn btn-danger btn-sm" onclick="this.parentElement.remove()" style="padding:6px; font-weight:700;" title="Remove parameter">✕</button>
     `;
+
+    // Set values via DOM properties so quotes ("), newlines (\n), <, >, & are never corrupted
+    row.querySelector('.param-field-name').value = param ? (param.name || '') : '';
+    row.querySelector('.param-field-unit').value = param ? (param.unit || '') : '';
+    row.querySelector('.param-field-range').value = rangeStr;
 
     container.appendChild(row);
   }
@@ -1771,6 +1869,7 @@ class AppController {
 
         if (pName) {
           parameters.push({
+            ...(row._numericMeta || {}),
             name: pName,
             unit: pUnit,
             rangeStr: pRange
@@ -1856,21 +1955,21 @@ class AppController {
         permissionsHTML = `<div style="display:flex; gap:4px; flex-wrap:wrap;">${badges.join('')}</div>`;
       }
 
-      const usernameCol = s.username ? `@${s.username}` : `<span class="badge badge-warning" style="font-size:11px;">⏳ Pending Setup</span>`;
+      const usernameCol = s.username ? `@${this.escapeHTML(s.username)}` : `<span class="badge badge-warning" style="font-size:11px;">⏳ Pending Setup</span>`;
       const statusCol = (s.role === 'admin' || s.isActivated)
         ? `<span class="badge badge-success">✓ Active</span>`
         : `<span class="badge badge-warning" style="background:#fef3c7; color:#92400e;">⏳ Pending Activation</span>`;
       const pinCol = (s.role === 'admin')
-        ? `<span class="badge badge-neutral" style="font-family:monospace;">${s.pin ? s.pin : '••••'}</span>`
+        ? `<span class="badge badge-neutral" style="background:#f1f5f9; color:#475569;" title="Admin PIN is salted & hashed">🔒 Salted Hash</span>`
         : (s.isActivated 
             ? `<span class="badge badge-neutral" style="background:#f1f5f9; color:#475569;" title="Staff PIN is private & encrypted">🔒 Private</span>`
             : `<span style="font-size:11px; color:#94a3b8; font-style:italic;">Not Set Yet</span>`);
 
       return `
         <tr>
-          <td><strong>${s.name}</strong></td>
+          <td><strong>${this.escapeHTML(s.name)}</strong></td>
           <td>${usernameCol}</td>
-          <td>${s.phone || '-'}</td>
+          <td>${this.escapeHTML(s.phone || '-')}</td>
           <td>${statusCol}</td>
           <td>${pinCol}</td>
           <td>${permissionsHTML}</td>
@@ -2225,11 +2324,11 @@ class AppController {
         container.innerHTML = labs.map(l => `
           <div style="display:flex; justify-content:space-between; align-items:center; padding:11px 13px; border:1px solid ${l.id === activeId ? '#0284c7' : '#e2e8f0'}; border-radius:6px; margin-bottom:8px; background:${l.id === activeId ? '#f0f9ff' : '#fff'};">
             <div>
-              <strong style="display:block; font-size:13.5px; color:#0f172a;">${l.name}</strong>
-              <span style="font-size:11px; color:#64748b;">${l.address || l.phone || 'ID: ' + l.id}</span>
+              <strong style="display:block; font-size:13.5px; color:#0f172a;">${this.escapeHTML(l.name)}</strong>
+              <span style="font-size:11px; color:#64748b;">${this.escapeHTML(l.address || l.phone || 'ID: ' + l.id)}</span>
             </div>
             ${l.id === activeId ? `<span class="badge badge-info" style="font-weight:700;">Active Lab</span>` : `
-              <button class="btn btn-outline btn-sm" onclick="window.app.switchLabAccount('${l.id}')">Switch to this Lab</button>
+              <button class="btn btn-outline btn-sm" onclick="window.app.switchLabAccount('${this.escapeHTML(l.id)}')">Switch to this Lab</button>
             `}
           </div>
         `).join('');
@@ -2349,9 +2448,9 @@ class AppController {
       return;
     }
 
-    const pin = document.getElementById('setup-restore-admin-pin')?.value.trim() || '1234';
+    const pin = document.getElementById('setup-restore-admin-pin')?.value.trim() || '';
     if (!pin || pin.length < 4) {
-      alert('Security PIN kam se kam 4 digits ka numeric number hona chahiye (jaise: 1234).');
+      alert('Security PIN kam se kam 4 digits/characters ka hona chahiye.');
       return;
     }
 
@@ -2401,7 +2500,7 @@ class AppController {
     clearEl('new-admin-pin');
     clearEl('new-admin-pin-confirm');
     clearEl('setup-backup-file-input');
-    clearEl('setup-restore-admin-pin', '1234');
+    clearEl('setup-restore-admin-pin', '');
 
     const previewBox = document.getElementById('setup-backup-preview-box');
     if (previewBox) previewBox.style.display = 'none';
@@ -2534,7 +2633,7 @@ class AppController {
     select.innerHTML = users.map(u => {
       const val = u.username || u.phone;
       const statusLabel = u.isActivated ? '' : ' [⏳ Pending Setup - Click Activate Below]';
-      return `<option value="${val}">${u.name} (${u.role.toUpperCase()})${statusLabel}</option>`;
+      return `<option value="${this.escapeHTML(val)}">${this.escapeHTML(u.name)} (${this.escapeHTML((u.role || '').toUpperCase())})${statusLabel}</option>`;
     }).join('');
   }
 
@@ -2572,7 +2671,9 @@ class AppController {
 
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
-    toast.innerHTML = `<span>${message}</span>`;
+    const span = document.createElement('span');
+    span.textContent = String(message ?? '');
+    toast.appendChild(span);
     container.appendChild(toast);
 
     setTimeout(() => {
@@ -2693,6 +2794,126 @@ class AppController {
     }
   }
 
+  focusField(el) {
+    if (!el) return;
+    el.focus();
+    if (typeof el.select === 'function' && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.value) {
+      el.select();
+    }
+  }
+
+  bindSequentialEnterNav(containerOrId, getFieldsFn, onFinalEnter, options = {}) {
+    const container = typeof containerOrId === 'string'
+      ? document.getElementById(containerOrId)
+      : containerOrId;
+    if (!container || container.dataset.enterNavBound === 'true') return;
+    container.dataset.enterNavBound = 'true';
+
+    container.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      const target = e.target;
+      if (!target) return;
+      if (target.tagName === 'TEXTAREA' && e.shiftKey) return;
+      if (target.tagName === 'BUTTON' || target.tagName === 'A') return;
+
+      const fields = getFieldsFn(container).filter(
+        el => el && !el.disabled && !el.readOnly && el.offsetParent !== null
+      );
+      const idx = fields.indexOf(target);
+      if (idx === -1) return;
+
+      e.preventDefault();
+
+      if (idx < fields.length - 1) {
+        this.focusField(fields[idx + 1]);
+        return;
+      }
+
+      if (options.wrapToEmptyBeforeFinal && target.value.trim() !== '') {
+        const firstEmpty = fields.find(el => el.value.trim() === '');
+        if (firstEmpty) {
+          this.focusField(firstEmpty);
+          return;
+        }
+      }
+
+      if (typeof onFinalEnter === 'function') {
+        onFinalEnter(target);
+      }
+    });
+  }
+
+  setupResultEntryEnterNav() {
+    const modal = document.getElementById('modal-result-entry');
+    if (!modal || modal.dataset.resultEnterBound === 'true') return;
+    modal.dataset.resultEnterBound = 'true';
+
+    modal.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      const target = e.target;
+      if (!target || target.tagName === 'BUTTON' || target.tagName === 'A') return;
+
+      const saveBtn = document.getElementById('btn-save-results');
+
+      if (target.classList.contains('result-param-input')) {
+        e.preventDefault();
+        const paramInputs = Array.from(modal.querySelectorAll('.result-param-input'))
+          .filter(el => !el.disabled && !el.readOnly && el.offsetParent !== null);
+        const idx = paramInputs.indexOf(target);
+        if (idx === -1) return;
+
+        if (idx < paramInputs.length - 1) {
+          this.focusField(paramInputs[idx + 1]);
+          return;
+        }
+
+        // At last parameter: if user filled it and an earlier parameter is still empty, jump there first
+        if (target.value.trim() !== '') {
+          const firstEmpty = paramInputs.find(el => el.value.trim() === '');
+          if (firstEmpty) {
+            this.focusField(firstEmpty);
+            return;
+          }
+        }
+
+        if (saveBtn) saveBtn.click();
+        return;
+      }
+
+      if (target.classList.contains('result-remarks-input')) {
+        e.preventDefault();
+        const card = target.closest('.card');
+        let nextCard = card ? card.nextElementSibling : null;
+        while (nextCard) {
+          const nextParam = nextCard.querySelector('.result-param-input');
+          if (nextParam && !nextParam.disabled && !nextParam.readOnly) {
+            this.focusField(nextParam);
+            return;
+          }
+          nextCard = nextCard.nextElementSibling;
+        }
+        if (saveBtn) saveBtn.click();
+        return;
+      }
+
+      if (target.id === 'entry-tech-name') {
+        e.preventDefault();
+        const pathEl = document.getElementById('entry-path-name');
+        if (pathEl && !pathEl.disabled && !pathEl.readOnly) {
+          this.focusField(pathEl);
+        } else if (saveBtn) {
+          saveBtn.click();
+        }
+        return;
+      }
+
+      if (target.id === 'entry-path-name') {
+        e.preventDefault();
+        if (saveBtn) saveBtn.click();
+      }
+    });
+  }
+
   setupEventListeners() {
     const searchInput = document.getElementById('patient-search-input');
     if (searchInput) {
@@ -2707,6 +2928,177 @@ class AppController {
     const docFilter = document.getElementById('doctor-time-filter');
     if (docFilter) {
       docFilter.addEventListener('change', () => this.renderDoctorsView());
+    }
+
+    this.setupEnterNavigation();
+  }
+
+  setupEnterNavigation() {
+    // Sequential Enter navigation across Result Entry, Catalog, Billing, and Admin modals
+    this.setupResultEntryEnterNav();
+
+    this.bindSequentialEnterNav(
+      'setup-tab-create-content',
+      () => [
+        document.getElementById('new-lab-name'),
+        document.getElementById('new-lab-tagline'),
+        document.getElementById('new-lab-phone'),
+        document.getElementById('new-lab-regno'),
+        document.getElementById('new-lab-address'),
+        document.getElementById('new-lab-pathologist'),
+        document.getElementById('new-lab-technologist'),
+        document.getElementById('new-admin-name'),
+        document.getElementById('new-admin-user'),
+        document.getElementById('new-admin-pin'),
+        document.getElementById('new-admin-pin-confirm')
+      ],
+      () => this.createNewLabFromModal()
+    );
+
+    this.bindSequentialEnterNav(
+      'setup-tab-restore-content',
+      () => [document.getElementById('setup-restore-admin-pin')],
+      () => this.submitSetupBackupRestore()
+    );
+
+    this.bindSequentialEnterNav(
+      'modal-add-test',
+      (c) => [
+        c.querySelector('#input-test-code'),
+        c.querySelector('#input-test-name'),
+        c.querySelector('#input-test-category'),
+        c.querySelector('#input-test-price'),
+        ...Array.from(c.querySelectorAll('#test-parameters-list-container .param-field-name, #test-parameters-list-container .param-field-unit, #test-parameters-list-container .param-field-range'))
+      ],
+      () => this.saveTestCatalogItem()
+    );
+
+    if (this.currentPage === 'new-patient') {
+      const mainFormHost = document.querySelector('.grid-billing-layout');
+      if (mainFormHost) {
+        this.bindSequentialEnterNav(
+          mainFormHost,
+          () => [
+            document.getElementById('patient-name'),
+            document.getElementById('patient-age'),
+            document.getElementById('patient-age-unit'),
+            document.getElementById('patient-gender'),
+            document.getElementById('patient-address'),
+            document.getElementById('patient-phone'),
+            document.getElementById('patient-doctor-select'),
+            document.getElementById('patient-discount'),
+            document.getElementById('patient-paid'),
+            document.getElementById('patient-payment-mode')
+          ],
+          () => this.submitNewPatient()
+        );
+      }
+    }
+
+    this.bindSequentialEnterNav(
+      'modal-collect-payment',
+      () => [
+        document.getElementById('collect-amount-input'),
+        document.getElementById('collect-mode-input'),
+        document.getElementById('collect-notes-input')
+      ],
+      () => this.saveCollectPayment()
+    );
+
+    this.bindSequentialEnterNav(
+      'modal-quick-add-doctor',
+      () => [
+        document.getElementById('quick-doc-name-input'),
+        document.getElementById('quick-doc-degree-input'),
+        document.getElementById('quick-doc-hospital-input'),
+        document.getElementById('quick-doc-phone-input'),
+        document.getElementById('quick-doc-rate-input')
+      ],
+      () => this.saveQuickDoctor()
+    );
+
+    this.bindSequentialEnterNav(
+      'modal-add-doctor',
+      () => [
+        document.getElementById('doc-name-input'),
+        document.getElementById('doc-degree-input'),
+        document.getElementById('doc-hospital-input'),
+        document.getElementById('doc-phone-input'),
+        document.getElementById('doc-rate-input')
+      ],
+      () => this.saveDoctorForm()
+    );
+
+    this.bindSequentialEnterNav(
+      'modal-add-staff',
+      () => [
+        document.getElementById('staff-name-input'),
+        document.getElementById('staff-phone-input')
+      ],
+      () => this.saveNewStaffForm()
+    );
+
+    this.bindSequentialEnterNav(
+      'modal-edit-staff',
+      () => [
+        document.getElementById('edit-staff-name-input'),
+        document.getElementById('edit-staff-phone-input')
+      ],
+      () => this.saveEditStaffForm()
+    );
+
+    this.bindSequentialEnterNav(
+      'modal-login',
+      () => [
+        document.getElementById('login-user-select'),
+        document.getElementById('login-pin-input')
+      ],
+      () => this.performLogin()
+    );
+
+    this.bindSequentialEnterNav(
+      'modal-verify-admin-pin',
+      () => [document.getElementById('input-verify-admin-pin')],
+      () => this.verifyAdminPinForDiscount()
+    );
+
+    this.bindSequentialEnterNav(
+      'activation-step-search',
+      () => [document.getElementById('activation-phone-search')],
+      () => this.searchStaffForActivation()
+    );
+
+    this.bindSequentialEnterNav(
+      'activation-step-form',
+      () => [
+        document.getElementById('activation-name-input'),
+        document.getElementById('activation-phone-input'),
+        document.getElementById('activation-username-input'),
+        document.getElementById('activation-pin-input'),
+        document.getElementById('activation-pin-confirm')
+      ],
+      () => this.submitStaffActivation()
+    );
+
+    if (this.currentPage === 'settings') {
+      const settingsCard = document.getElementById('setting-lab-name')?.closest('.card');
+      if (settingsCard) {
+        this.bindSequentialEnterNav(
+          settingsCard,
+          () => [
+            document.getElementById('setting-lab-name'),
+            document.getElementById('setting-lab-tagline'),
+            document.getElementById('setting-lab-address'),
+            document.getElementById('setting-lab-phone'),
+            document.getElementById('setting-lab-email'),
+            document.getElementById('setting-lab-regno'),
+            document.getElementById('setting-lab-technologist'),
+            document.getElementById('setting-lab-pathologist'),
+            document.getElementById('setting-letterhead-margin')
+          ],
+          () => this.saveLabSettings()
+        );
+      }
     }
   }
 }

@@ -605,6 +605,35 @@ class TestCatalogManager {
       }
     }
 
+    // Repair any Widal catalog item whose parameter names were truncated by older unescaped HTML value="..." edit bug
+    const defaultWidal = DEFAULT_PATHOLOGY_TESTS.find(d => d.code === 'WID01');
+    if (defaultWidal) {
+      for (const testItem of existing) {
+        if (testItem.code === 'WID01' && Array.isArray(testItem.parameters)) {
+          const hasTruncated = testItem.parameters.some(
+            p => p && (p.name === 'S. Typhi' || p.name === 'S. Typhi ' || p.name === 'S. Paratyphi' || p.name === 'S. Paratyphi ')
+          );
+          if (hasTruncated) {
+            let typhiCount = 0;
+            let paratyphiCount = 0;
+            testItem.parameters = testItem.parameters.map(p => {
+              if (!p) return p;
+              if (p.name === 'S. Typhi' || p.name === 'S. Typhi ') {
+                typhiCount++;
+                return { ...p, name: typhiCount === 1 ? 'S. Typhi "O"' : 'S. Typhi "H"' };
+              }
+              if (p.name === 'S. Paratyphi' || p.name === 'S. Paratyphi ') {
+                paratyphiCount++;
+                return { ...p, name: paratyphiCount === 1 ? 'S. Paratyphi "AH"' : 'S. Paratyphi "BH"' };
+              }
+              return p;
+            });
+            await window.labDB.put('test_catalog', testItem);
+          }
+        }
+      }
+    }
+
     this.tests = existing;
     return existing;
   }
@@ -657,7 +686,18 @@ class TestCatalogManager {
    * Helper to evaluate whether a result value is Normal, High, or Low
    */
   evaluateParamValue(param, valStr, gender = 'male', age = 30) {
-    const val = parseFloat(valStr);
+    if (valStr === undefined || valStr === null) return 'normal';
+    const rawStr = String(valStr).trim();
+    if (!rawStr) return 'normal';
+
+    // Ratio / titre values like "1:60", "1:80" are qualitative/semi-quantitative, never plain numbers
+    if (rawStr.includes(':')) return 'normal';
+
+    const normalized = /^\s*[+-]?\d{1,3}(,\d{3})+(\.\d+)?\s*$/.test(rawStr)
+      ? rawStr.replace(/,/g, '')
+      : rawStr;
+
+    const val = parseFloat(normalized);
     if (isNaN(val)) return 'normal'; // Qualitative value (like 'Negative', 'Pale Yellow')
 
     let min = param.min;
