@@ -173,6 +173,13 @@
           ↺ Reset
         </button>
       </div>
+
+      <!-- Footer Page Number Toggle Button -->
+      <button type="button" id="btn-toggle-page-num" class="btn btn-sm"
+        style="background:#0284c7; color:#fff; border:1px solid #38bdf8;"
+        onclick="togglePageNumbers()" title="Footer me Page Number show/hide karein">
+        🔢 Page No: ON
+      </button>
     </div>
 
     <div class="toolbar-right">
@@ -211,7 +218,7 @@
   <script src="assets/js/doctors.js?v=2.4"></script>
   <script src="assets/js/patient-billing.js?v=2.4"></script>
   <script src="assets/js/report-entry.js?v=2.7"></script>
-  <script src="assets/js/report-print.js?v=2.8"></script>
+  <script src="assets/js/report-print.js?v=2.9"></script>
 
   <script>
     function escapeHTML(str) {
@@ -258,6 +265,32 @@
     let patientData = null;
     let renderTimer = null;
     let loadWatchdog = null;
+    let showPageNumbers = true;
+
+    function updatePageNumToggleUI() {
+      const btn = document.getElementById('btn-toggle-page-num');
+      if (!btn) return;
+      if (showPageNumbers) {
+        btn.textContent = '🔢 Page No: ON';
+        btn.style.background = '#0284c7';
+        btn.style.color = '#fff';
+        btn.style.borderColor = '#38bdf8';
+      } else {
+        btn.textContent = '🔢 Page No: OFF';
+        btn.style.background = 'transparent';
+        btn.style.color = '#94a3b8';
+        btn.style.borderColor = '#475569';
+      }
+    }
+
+    function togglePageNumbers() {
+      showPageNumbers = !showPageNumbers;
+      if (window.reportPrintManager) {
+        window.reportPrintManager.setShowPageNumbers(showPageNumbers);
+      }
+      updatePageNumToggleUI();
+      renderReportHTML();
+    }
 
     function getCurrentInputMargins() {
       return {
@@ -321,6 +354,10 @@
           return;
         }
 
+        if (window.reportPrintManager) {
+          showPageNumbers = window.reportPrintManager.getShowPageNumbers();
+        }
+        updatePageNumToggleUI();
         setMode(initialMode);
       } catch (err) {
         clearTimeout(loadWatchdog);
@@ -397,7 +434,8 @@
           currentMode,
           padTop,
           padBottom,
-          padSide
+          padSide,
+          showPageNumbers
         );
         
         const container = document.getElementById('report-to-print');

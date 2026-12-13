@@ -89,6 +89,43 @@ class ReportPrintManager {
     return defaults;
   }
 
+  getShowPageNumbers() {
+    const all = this._readAllSavedMargins();
+    return typeof all.showPageNumbers === 'boolean' ? all.showPageNumbers : true;
+  }
+
+  setShowPageNumbers(enabled) {
+    const val = Boolean(enabled);
+    const all = this._readAllSavedMargins();
+    all.showPageNumbers = val;
+    this._writeAllSavedMargins(all);
+    return val;
+  }
+
+  isCBCTest(report) {
+    if (!report) return false;
+    const name = String(report.testName || '').toLowerCase();
+    const code = String(report.testCode || report.code || '').toLowerCase();
+    return /\bcbc\b/i.test(name) ||
+      name.includes('complete blood count') ||
+      name.includes('hemogram') ||
+      code.startsWith('cbc');
+  }
+
+  prioritizeReportsForPrint(reports) {
+    if (!Array.isArray(reports) || reports.length <= 1) return reports || [];
+    const cbcReports = [];
+    const otherReports = [];
+    reports.forEach(r => {
+      if (this.isCBCTest(r)) {
+        cbcReports.push(r);
+      } else {
+        otherReports.push(r);
+      }
+    });
+    return [...cbcReports, ...otherReports];
+  }
+
   isSafeDataImage(url) {
     return typeof url === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=\s]+$/i.test(url.trim());
   }
@@ -136,6 +173,7 @@ class ReportPrintManager {
   paginateTests(reports, mode, padTop = 10, padBottom = 10) {
     if (!reports || reports.length === 0) return [[]];
 
+    const orderedReports = this.prioritizeReportsForPrint(reports);
     const isLetterhead = mode === 'letterhead';
 
     // Total usable height in mm on an A4 sheet (296mm to prevent Chromium subpixel page-spill)
@@ -145,17 +183,17 @@ class ReportPrintManager {
     // Mode 1: Lab Header (~42mm) + Patient Box (~28mm) + Table Head (~9mm) = ~79mm
     // Mode 2: Lab Header hidden. Patient Box (~28mm) + Table Head (~9mm) = ~37mm
     const PAGE1_HEADER_HEIGHT = isLetterhead ? 37 : 79;
-    const PAGE2_HEADER_HEIGHT = 49; // Continuation Banner (~12mm) + Patient Box (~28mm) + Table Head (~9mm)
+    const PAGE2_HEADER_HEIGHT = isLetterhead ? 37 : 49; // Mode 2 hides continuation header too
     
     const END_FOOTER_HEIGHT = 10;       // End of report mark only
     const CONTINUED_NOTE_HEIGHT = 10;   // ">>> Report Continued on Page X >>>"
 
     // First check: Can all tests fit on a single page?
-    const totalHeight = reports.reduce((sum, r) => sum + this.calculateTestHeightMM(r), 0);
+    const totalHeight = orderedReports.reduce((sum, r) => sum + this.calculateTestHeightMM(r), 0);
     const singlePageCapacity = USABLE_PAGE_HEIGHT - PAGE1_HEADER_HEIGHT - END_FOOTER_HEIGHT;
 
     if (totalHeight <= singlePageCapacity) {
-      return [reports]; // Fits on 1 Page!
+      return [orderedReports]; // Fits on 1 Page!
     }
 
     // Smart Multi-Page Best-Fit Packing:
@@ -163,7 +201,7 @@ class ReportPrintManager {
     // look-ahead through remaining tests to find smaller tests (e.g. HbA1c, PPBS) that DO fit,
     // avoiding awkward blank gaps on Page 1 while strictly keeping every test intact.
     const pages = [];
-    let remaining = [...reports];
+    let remaining = [...orderedReports];
     let isFirstPage = true;
 
     while (remaining.length > 0) {
@@ -279,12 +317,13 @@ class ReportPrintManager {
    * @param {number} padBottom bottom padding in mm
    * @param {number} padSide left & right padding in mm
    */
-  async generateReportHTML(patientId, mode = 'full', padTop = null, padBottom = null, padSide = null) {
+  async generateReportHTML(patientId, mode = 'full', padTop = null, padBottom = null, padSide = null, showPageNumbers = null) {
     const isLetterhead = mode === 'letterhead';
     const savedMargins = this.getSavedMargins(mode);
     padTop = this.parseMarginValue(padTop, savedMargins.top);
     padBottom = this.parseMarginValue(padBottom, savedMargins.bottom);
     padSide = this.parseMarginValue(padSide, savedMargins.side);
+    const includePageNumbers = typeof showPageNumbers === 'boolean' ? showPageNumbers : this.getShowPageNumbers();
 
     const patient = await window.labDB.get('patients', patientId);
     if (!patient) throw new Error('Patient record nahi mila.');
@@ -349,8 +388,8 @@ class ReportPrintManager {
             </div>
           </div>
         `;
-      } else {
-        // Page 2+ Continuation Header
+      } else if (!isLetterhead) {
+        // Page 2+ Continuation Header (only in Full Lab Header mode, never on Doctor's printhead)
         pageHeaderHTML = `
           <div class="report-continuation-header" style="border-bottom: 2px solid #0284c7; padding-bottom: 4px; margin-bottom: 8px; display:flex; justify-content:space-between; align-items:center;">
             <div>
@@ -410,7 +449,7 @@ class ReportPrintManager {
         pageFooterHTML = `
           <div style="border-top: 1px dashed #cbd5e1; padding-top: 6px; margin-top: auto; display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; color: #64748b;">
             <span><em>>>> Report continued on Page ${pageNum + 1} >>></em></span>
-            <strong>Page ${pageNum} of ${totalPages}</strong>
+            ${includePageNumbers ? `<strong>Page ${pageNum} of ${totalPages}</strong>` : ''}
           </div>
         `;
       }
