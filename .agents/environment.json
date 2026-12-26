@@ -1,0 +1,9 @@
+{
+  "install": "python3 -m json.tool manifest.json >/dev/null && for f in sw.js assets/js/*.js; do node --check \"$f\" || exit 1; done && echo 'LabPro environment ready'",
+  "terminals": [
+    {
+      "name": "LabPro Preview",
+      "command": "python3 -m http.server 8000 --bind 127.0.0.1"
+    }
+  ]
+}
